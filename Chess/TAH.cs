@@ -1,19 +1,15 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-
-namespace šachys
+﻿namespace šachys
 {
-    class TAH
+    internal struct TAH
     {
-        public int[] From;
-        public int[] To;
-        public TAH(int[] from, int[] to)
+        public int Odkud;
+        public int Kam;
+        public int Priorita;
+
+        public TAH(int odkud, int kam)
         {
-            From = from; To = to;
+            Odkud = odkud;
+            Kam = kam;
         }
     }
 }
-

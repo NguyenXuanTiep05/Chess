@@ -1,511 +1,441 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.IO;
-using System.Linq;
-using System.Runtime.Versioning;
-using System.Windows.Forms;
 
 namespace šachys
 {
     internal class ChessKomp
     {
-        detekceSachu detekceSachu = new detekceSachu();
-        realizacePohybu realizacePohybu = new realizacePohybu();
-        evaluaceFigurek evaluaceFigurek = new evaluaceFigurek();
-        TridaFigurky TridaFigurky = new TridaFigurky();
+        private const int TimeLimitMs = 5000;
+        private const int Nekonecno = 10000000;
+        private const int Mat = 1000000;
+        private const int VelikostTabulky = 1 << 20;
+        private const int MaxPly = 90;
+        public const int MaxTahuBezSebrani = 100;
+
+        private readonly List<int[]> NacteneHry = new List<int[]>();
+        private readonly ZaznamPozice[] transpositionTable = new ZaznamPozice[VelikostTabulky];
+        private readonly TAH[][] tahyPodlePly = new TAH[MaxPly + 40][];
+        private readonly TAH[] killerTahy = new TAH[MaxPly + 40];
+        private readonly int[] historie = new int[128 * 64];
+        private readonly Stopwatch searchTimer = new Stopwatch();
+
+        private readonly ulong[] klicePartie = new ulong[MaxTahuBezSebrani + MaxPly + 40];
+
+        private char[] figurky;
+        private StavPartie stav;
+        private int pocetOdehranych;
+        private bool searchAborted;
+        private int pocetPozic;
+        private TAH nejlepsiTah;
 
         public ChessKomp()
         {
+            for (int i = 0; i < tahyPodlePly.Length; i++)
+            {
+                tahyPodlePly[i] = new TAH[256];
+            }
             LoadOpenings();
         }
 
-        int[] minuleSouradniceGlobal;
-        int[] aktualniSouradniceGlobal;
-        int[] enpeasantGlobal = new int[2];
-        string vybranaFigurkaGlobal;
-        Button vybranaFigurkaBtnGlobal;
-        string sebranaFigurkaGlobal;
-        bool povyseni;
-        private const int TimeLimitMs = 5000;
-        private const int MaxQuiescenceDepth = 8;
-        private Stopwatch searchTimer = new Stopwatch();
-        private bool searchAborted;
-        private Dictionary<string, double> transpositionTable = new Dictionary<string, double>();
-        private Dictionary<int, List<int[]>> NacteneHry = new Dictionary<int, List<int[]>>();
-        private int AktualnitTahIndex = 0;
-        private int[] posledniTah;
-        private  List<int[]> posledniTahyList = new List<int[]>();
-
         private void LoadOpenings()
         {
-            string[] lines = Properties.Resources.games2.Split(new[] { Environment.NewLine }, StringSplitOptions.None);
-            int Index = 0;
-
-            foreach (string radek in lines)
+            foreach (string radek in Properties.Resources.games2.Split('\n'))
             {
-                string[] moves = radek.Split(' ');
-                List<int[]> moveList = new List<int[]>();
-
-                foreach (string move in moves)
+                string[] moves = radek.Trim().Split(' ');
+                int[] hra = new int[moves.Length];
+                for (int i = 0; i < moves.Length; i++)
                 {
-                    if (move.Length == 2)
-                    {
-                        int from = move[0] - '0';
-                        int to = move[1] - '0';
-                        moveList.Add([ from, to ]);
-                    }
+                    hra[i] = moves[i].Length == 2 ? (moves[i][0] - '0') * 8 + moves[i][1] - '0' : -1;
                 }
-
-                NacteneHry[Index++] = moveList;
+                NacteneHry.Add(hra);
             }
         }
 
-        private int zjistitHru(List<int[]> posledniTah)
+        private int[] zjistitHru(List<int> zahraneTahy)
         {
-            if (AktualnitTahIndex >= 10) { return -1; }
-            Random random = new Random();
-            List<int> matchingIndices = new List<int>();
-
-            foreach (var kvp in NacteneHry)
+            List<int[]> stejneHry = new List<int[]>();
+            foreach (int[] hra in NacteneHry)
             {
-                int index = kvp.Key;
-                List<int[]> game = kvp.Value;
-                if (game.Count <= AktualnitTahIndex) continue;
+                if (hra.Length <= zahraneTahy.Count)
+                {
+                    continue;
+                }
 
                 bool match = true;
-                for (int j = 0; j < posledniTah.Count; j++)
+                for (int i = 0; i < zahraneTahy.Count; i++)
                 {
-                    if (!posledniTah[j].SequenceEqual(game[j]))
+                    if (hra[i] != zahraneTahy[i])
                     {
                         match = false;
                         break;
                     }
                 }
-
                 if (match)
                 {
-                    matchingIndices.Add(index);
+                    stejneHry.Add(hra);
                 }
             }
 
-            if (matchingIndices.Count > 0)
-            {
-                return matchingIndices[random.Next(matchingIndices.Count)];
-            }
-
-            return -1;
+            return stejneHry.Count > 0 ? stejneHry[Random.Shared.Next(stejneHry.Count)] : null;
         }
 
-        //private int zjistitHru(int[] posledniTah)
-        //{
-        //    if (AktualnitTahIndex >= 10) { return -1; }
-        //    Random random = new Random();
-        //    for (int i = 0; i < 15000; i++)
-        //    {
-        //        int index = random.Next(0, NacteneHry.Count);
-        //        if (NacteneHry[index].Count < AktualnitTahIndex) continue;
-        //        if (NacteneHry[index][AktualnitTahIndex - 1].SequenceEqual(posledniTah))
-        //        {
-        //            return index;
-        //        }
-        //    }
-
-        //    return -1;
-        //}
-
-
-        public Button[,] AI(Button[,] board, int[,] stavHracihoPole, bool bilyNaRade)
+        public TAH AI(char[] hraciPole, bool bilyNaRade, StavPartie stavPartie, List<ulong> odehranePozice, List<int> zahraneTahy)
         {
-            Array.Clear(enpeasantGlobal,0,2);
-            povyseni = false;
-            int maxDepth = 10;
-            Button vybranaFigurka = null;
-            int[] MoveTo = null;
-
-            int klicHry = zjistitHru(posledniTahyList);
-            if (klicHry != -1)
+            List<TAH> platneTahy = detekceSachu.tahyProtiSachuMatu(hraciPole, bilyNaRade, stavPartie);
+            if (platneTahy.Count == 1)
             {
-                double bestScore = bilyNaRade ? double.NegativeInfinity : double.PositiveInfinity;
-                List<TAH> platneTahy = srovnatTahy(board, stavHracihoPole, bilyNaRade);
-                int[] tempMove = NacteneHry[klicHry][AktualnitTahIndex];
-                foreach (TAH move in platneTahy)
+                return platneTahy[0];
+            }
+
+            int[] hra = zjistitHru(zahraneTahy);
+            if (hra != null)
+            {
+                int bestScore = -Nekonecno;
+                TAH tahZHry = new TAH();
+                foreach (TAH tah in platneTahy)
                 {
-                    if (move.To[0] == tempMove[0] && move.To[1] == tempMove[1])
+                    if (tah.Kam != hra[zahraneTahy.Count])
                     {
-                        object sebranaFigurka = tahniSearch(move, board);
-                        int[,] tempStavPole = updateStavHracihoPole(board);
-
-                        double score = evaluaceFigurek.evaluate(board,bilyNaRade, tempStavPole);
-
-                        vratTahSearch(move, board, sebranaFigurka);
-                        if ((bilyNaRade && score > bestScore) || (!bilyNaRade && score < bestScore))
-                        {
-                            bestScore = score;
-                            MoveTo = move.To;
-                            vybranaFigurka = board[move.From[0], move.From[1]];
-                        }
+                        continue;
                     }
+
+                    char[] poTahu = (char[])hraciPole.Clone();
+                    StavPartie stavPoTahu = stavPartie;
+                    realizacePohybu.tahni(poTahu, tah, ref stavPoTahu, bilyNaRade ? 'Q' : 'q');
+                    int skore = evaluaceFigurek.evaluate(poTahu, bilyNaRade);
+                    if (!bilyNaRade)
+                    {
+                        skore = -skore;
+                    }
+                    if (skore > bestScore)
+                    {
+                        bestScore = skore;
+                        tahZHry = tah;
+                    }
+                }
+                if (bestScore != -Nekonecno)
+                {
+                    return tahZHry;
                 }
             }
 
-            if (vybranaFigurka == null)
-            {
-                transpositionTable.Clear();
-                searchAborted = false;
-                searchTimer.Restart();
-
-                List<TAH> platneTahy = srovnatTahy(board, stavHracihoPole, bilyNaRade);
-                for (int depth = 1; depth <= maxDepth && !searchAborted; depth++)
-                {
-                    double alpha = double.NegativeInfinity;
-                    TAH bestMoveDepth = null;
-
-                    foreach (TAH move in platneTahy)
-                    {
-                        object sebranaFigurka = tahniSearch(move, board);
-                        int[,] tempStavPole = updateStavHracihoPole(board);
-
-                        double score = -Minimax(board, tempStavPole, depth - 1, !bilyNaRade, double.NegativeInfinity, -alpha);
-
-                        vratTahSearch(move, board, sebranaFigurka);
-
-                        if (searchAborted)
-                        {
-                            break;
-                        }
-                        if (bestMoveDepth == null || score > alpha)
-                        {
-                            alpha = score;
-                            bestMoveDepth = move;
-                        }
-                    }
-
-                    // vysledek prevezmeme jen z dokoncene hloubky; z prerusene jen kdyz jeste zadny tah nemame
-                    if (bestMoveDepth != null && (!searchAborted || vybranaFigurka == null))
-                    {
-                        MoveTo = bestMoveDepth.To;
-                        vybranaFigurka = board[bestMoveDepth.From[0], bestMoveDepth.From[1]];
-
-                        platneTahy.Remove(bestMoveDepth);
-                        platneTahy.Insert(0, bestMoveDepth);
-                    }
-                }
-            }
-            int[] zSour = realizacePohybu.hledacSouradnic(vybranaFigurka, board);
-            minuleSouradniceGlobal = zSour;
-            aktualniSouradniceGlobal = MoveTo;
-            vybranaFigurkaGlobal = vybranaFigurka.Tag.ToString();
-            vybranaFigurkaBtnGlobal = vybranaFigurka;
-            if (board[MoveTo[0], MoveTo[1]].Tag != null)
-            {
-                sebranaFigurkaGlobal = board[MoveTo[0], MoveTo[1]].Tag.ToString();
-            }
-
-            if ((MoveTo[0] == 7 || MoveTo[0] == 0) && vybranaFigurka.Tag.ToString().ToLower() == "p")
-            {
-                povyseni = true;
-                return polozeniFigurek(bilyNaRade ? "Q" : "q", zSour, MoveTo, board);
-            }
-            else if (vybranaFigurkaGlobal.ToString() == "p" && Math.Abs(zSour[0] - MoveTo[0]) == 2)
-            {
-                enpeasantGlobal = MoveTo;
-            }
-            return polozeniFigurek(vybranaFigurka.Tag.ToString(), zSour, MoveTo, board);
+            return najdiTah(hraciPole, bilyNaRade, stavPartie, odehranePozice);
         }
 
-        private double Minimax(Button[,] board, int[,] stavHracihoPole, int depth, bool bilyNaRade, double alpha, double beta)
+        private TAH najdiTah(char[] hraciPole, bool bilyNaRade, StavPartie stavPartie, List<ulong> odehranePozice)
         {
-            if (searchAborted || searchTimer.ElapsedMilliseconds > TimeLimitMs)
+            figurky = (char[])hraciPole.Clone();
+            stav = stavPartie;
+            odehranePozice.CopyTo(klicePartie);
+            pocetOdehranych = odehranePozice.Count - 1;
+
+            Array.Clear(transpositionTable);
+            Array.Clear(killerTahy);
+            Array.Clear(historie);
+            pocetPozic = 0;
+            searchAborted = false;
+            searchTimer.Restart();
+
+            for (int depth = 1; depth <= MaxPly; depth++)
             {
-                searchAborted = true;
+                int skore = Minimax(depth, 0, bilyNaRade, -Nekonecno, Nekonecno, false);
+                if (searchAborted || Math.Abs(skore) >= Mat || searchTimer.ElapsedMilliseconds > TimeLimitMs / 2)
+                {
+                    break;
+                }
+            }
+            return nejlepsiTah;
+        }
+
+        private int Minimax(int depth, int ply, bool bilyNaRade, int alpha, int beta, bool muzeVynechatTah)
+        {
+            if (vyprselCas())
+            {
                 return 0;
             }
 
-            string boardHash = GetBoardHash(board, bilyNaRade) + depth;
-            if (transpositionTable.TryGetValue(boardHash, out double cached))
+            klicePartie[pocetOdehranych + ply] = stav.Klic;
+            if (ply > 0 && (stav.TahyBezSebrani >= MaxTahuBezSebrani || opakujeSePozice(ply)))
             {
-                return cached;
+                return 0;
             }
 
-            if (depth <= 0)
+            bool sach = detekceSachu.jeKralSach(figurky, bilyNaRade);
+            if (sach)
             {
-                return captureMinMax(board, stavHracihoPole, bilyNaRade, alpha, beta, 0);
+                depth++;
+            }
+            if (depth <= 0 || ply >= MaxPly)
+            {
+                return captureMinMax(ply, bilyNaRade, alpha, beta);
             }
 
-            List<TAH> platneTahy = srovnatTahy(board, stavHracihoPole, bilyNaRade);
-            if (platneTahy.Count <= 0)
+            int index = (int)(stav.Klic % VelikostTabulky);
+            ZaznamPozice zaznam = transpositionTable[index];
+            bool znamaPozice = zaznam.Typ != TypSkore.Zadne && zaznam.Klic == stav.Klic;
+            if (znamaPozice && ply > 0 && zaznam.Hloubka >= depth)
             {
-                // mat = prohra hrace na tahu, pat = remiza
-                return detekceSachu.jeKralSach(board, bilyNaRade, stavHracihoPole) ? -1000000 - depth : 0;
+                if (zaznam.Typ == TypSkore.Presne
+                    || (zaznam.Typ == TypSkore.NejmeneTolik && zaznam.Skore >= beta)
+                    || (zaznam.Typ == TypSkore.NejviceTolik && zaznam.Skore <= alpha))
+                {
+                    return zaznam.Skore;
+                }
             }
 
-            double bestScore = double.NegativeInfinity;
-            foreach (TAH move in platneTahy)
+            if (muzeVynechatTah && !sach && depth >= 3 && maFigury(bilyNaRade))
             {
-                object sebranaFigurka = tahniSearch(move, board);
-                int[,] tempStavPole = updateStavHracihoPole(board);
+                StavPartie stavPredTahem = stav;
+                stav.Klic ^= KlicePozice.Cerny ^ KlicePozice.EnPeasant[stav.EnPeasant] ^ KlicePozice.EnPeasant[0];
+                stav.EnPeasant = 0;
+                stav.TahyBezSebrani = 0;
+                int skore = -Minimax(depth - 3, ply + 1, !bilyNaRade, -beta, -beta + 1, false);
+                stav = stavPredTahem;
+                if (searchAborted)
+                {
+                    return 0;
+                }
+                if (skore >= beta)
+                {
+                    return beta;
+                }
+            }
 
-                double score = -Minimax(board, tempStavPole, depth - 1, !bilyNaRade, -beta, -alpha);
+            TAH[] tahy = tahyPodlePly[ply];
+            int pocet = TahFigurka.vypocetTahu(figurky, bilyNaRade, stav, false, tahy);
+            ohodnotTahy(tahy, pocet, ply, znamaPozice, zaznam);
 
-                vratTahSearch(move, board, sebranaFigurka);
+            StavPartie puvodniStav = stav;
+            int puvodniAlpha = alpha;
+            int bestScore = -Nekonecno;
+            TAH bestMove = new TAH();
+            int pocetLegalnich = 0;
 
+            for (int i = 0; i < pocet; i++)
+            {
+                TAH tah = vyberDalsiTah(tahy, i, pocet);
+                char figurka = figurky[tah.Odkud];
+                char sebranaFigurka = realizacePohybu.tahni(figurky, tah, ref stav, bilyNaRade ? 'Q' : 'q');
+                if (detekceSachu.jeKralSach(figurky, bilyNaRade))
+                {
+                    vratTahSearch(tah, figurka, sebranaFigurka, puvodniStav);
+                    continue;
+                }
+                pocetLegalnich++;
+
+                int skore;
+                if (pocetLegalnich == 1)
+                {
+                    skore = -Minimax(depth - 1, ply + 1, !bilyNaRade, -beta, -alpha, true);
+                }
+                else
+                {
+                    int zkraceni = 0;
+                    if (depth >= 3 && pocetLegalnich > 4 && !sach && sebranaFigurka == TahFigurka.Prazdne && !realizacePohybu.jePovyseni(figurka, tah.Kam))
+                    {
+                        zkraceni = pocetLegalnich > 12 ? 2 : 1;
+                    }
+
+                    skore = -Minimax(depth - 1 - zkraceni, ply + 1, !bilyNaRade, -alpha - 1, -alpha, true);
+                    if (skore > alpha && (zkraceni > 0 || skore < beta))
+                    {
+                        skore = -Minimax(depth - 1, ply + 1, !bilyNaRade, -beta, -alpha, true);
+                    }
+                }
+
+                vratTahSearch(tah, figurka, sebranaFigurka, puvodniStav);
                 if (searchAborted)
                 {
                     return 0;
                 }
 
-                bestScore = Math.Max(bestScore, score);
-                alpha = Math.Max(alpha, score);
+                if (skore > bestScore)
+                {
+                    bestScore = skore;
+                    bestMove = tah;
+                    if (ply == 0)
+                    {
+                        nejlepsiTah = tah;
+                    }
+                }
+                alpha = Math.Max(alpha, skore);
+                if (alpha >= beta)
+                {
+                    if (sebranaFigurka == TahFigurka.Prazdne)
+                    {
+                        killerTahy[ply] = tah;
+                        historie[figurka * 64 + tah.Kam] += depth * depth;
+                    }
+                    break;
+                }
+            }
+
+            if (pocetLegalnich == 0)
+            {
+                return sach ? -Mat - depth : 0;
+            }
+
+            TypSkore typ = TypSkore.Presne;
+            if (bestScore >= beta)
+            {
+                typ = TypSkore.NejmeneTolik;
+            }
+            else if (bestScore <= puvodniAlpha)
+            {
+                typ = TypSkore.NejviceTolik;
+            }
+            transpositionTable[index] = new ZaznamPozice
+            {
+                Klic = stav.Klic,
+                Skore = bestScore,
+                Hloubka = depth,
+                Typ = typ,
+                Odkud = bestMove.Odkud,
+                Kam = bestMove.Kam
+            };
+            return bestScore;
+        }
+
+        private int captureMinMax(int ply, bool bilyNaRade, int alpha, int beta)
+        {
+            if (vyprselCas())
+            {
+                return 0;
+            }
+
+            int eval = evaluaceFigurek.evaluate(figurky, bilyNaRade);
+            int bestScore = bilyNaRade ? eval : -eval;
+            if (bestScore >= beta || ply >= tahyPodlePly.Length)
+            {
+                return bestScore;
+            }
+            alpha = Math.Max(alpha, bestScore);
+
+            TAH[] tahy = tahyPodlePly[ply];
+            int pocet = TahFigurka.vypocetTahu(figurky, bilyNaRade, stav, true, tahy);
+            for (int i = 0; i < pocet; i++)
+            {
+                tahy[i].Priorita = hodnotaSebrani(tahy[i]);
+            }
+            StavPartie puvodniStav = stav;
+
+            for (int i = 0; i < pocet; i++)
+            {
+                TAH tah = vyberDalsiTah(tahy, i, pocet);
+                char figurka = figurky[tah.Odkud];
+                char sebranaFigurka = realizacePohybu.tahni(figurky, tah, ref stav, bilyNaRade ? 'Q' : 'q');
+                if (detekceSachu.jeKralSach(figurky, bilyNaRade))
+                {
+                    vratTahSearch(tah, figurka, sebranaFigurka, puvodniStav);
+                    continue;
+                }
+
+                int skore = -captureMinMax(ply + 1, !bilyNaRade, -beta, -alpha);
+                vratTahSearch(tah, figurka, sebranaFigurka, puvodniStav);
+                if (searchAborted)
+                {
+                    return 0;
+                }
+
+                bestScore = Math.Max(bestScore, skore);
+                alpha = Math.Max(alpha, skore);
                 if (alpha >= beta)
                 {
                     break;
                 }
             }
-            transpositionTable[boardHash] = bestScore;
             return bestScore;
         }
 
-        private double captureMinMax(Button[,] board, int[,] stavHracihoPole, bool bilyNaRade, double alpha, double beta, int qDepth)
+        private bool vyprselCas()
         {
-            if (searchAborted || searchTimer.ElapsedMilliseconds > TimeLimitMs)
+            pocetPozic++;
+            if (pocetPozic % 2048 == 0 && searchTimer.ElapsedMilliseconds > TimeLimitMs)
             {
                 searchAborted = true;
-                return 0;
             }
-
-            double eval = evaluaceFigurek.evaluate(board, bilyNaRade, stavHracihoPole);
-            double standPat = bilyNaRade ? eval : -eval;
-            if (standPat >= beta || qDepth >= MaxQuiescenceDepth)
-            {
-                return standPat;
-            }
-            alpha = Math.Max(alpha, standPat);
-            double Bestscore = standPat;
-
-            List<TAH> tahy = GeneraceTahuAI(stavHracihoPole, board, bilyNaRade, true);
-            foreach (TAH move in tahy)
-            {
-                object sebranaFigurka = tahniSearch(move, board);
-                int[,] tempStavPole = updateStavHracihoPole(board);
-
-                double score = -captureMinMax(board, tempStavPole, !bilyNaRade, -beta, -alpha, qDepth + 1);
-
-                vratTahSearch(move, board, sebranaFigurka);
-
-                if (searchAborted)
-                {
-                    return 0;
-                }
-                if (score >= beta)
-                {
-                    return score;
-                }
-                Bestscore = Math.Max(score, Bestscore);
-                alpha = Math.Max(score, alpha);
-            }
-            return Bestscore;
+            return searchAborted;
         }
 
-        // Tag-only tah pro prohledavani: nesaha na BackgroundImage (zadne prekreslovani UI)
-        private object tahniSearch(TAH move, Button[,] board)
+        private void ohodnotTahy(TAH[] tahy, int pocet, int ply, bool znamaPozice, ZaznamPozice zaznam)
         {
-            object sebranaFigurka = board[move.To[0], move.To[1]].Tag;
-            board[move.To[0], move.To[1]].Tag = board[move.From[0], move.From[1]].Tag;
-            board[move.From[0], move.From[1]].Tag = null;
-            return sebranaFigurka;
-        }
-
-        private void vratTahSearch(TAH move, Button[,] board, object sebranaFigurka)
-        {
-            board[move.From[0], move.From[1]].Tag = board[move.To[0], move.To[1]].Tag;
-            board[move.To[0], move.To[1]].Tag = sebranaFigurka;
-        }
-
-        private string GetBoardHash(Button[,] board, bool bilyNaRade)
-        {
-            var sb = new System.Text.StringBuilder(65);
-
-            for (int y = 0; y < 8; y++)
+            TAH killer = killerTahy[ply];
+            for (int i = 0; i < pocet; i++)
             {
-                for (int x = 0; x < 8; x++)
+                TAH tah = tahy[i];
+                if (znamaPozice && tah.Odkud == zaznam.Odkud && tah.Kam == zaznam.Kam)
                 {
-                    sb.Append(board[y, x].Tag?.ToString() ?? " ");
+                    tahy[i].Priorita = int.MaxValue;
                 }
-            }
-
-            sb.Append(bilyNaRade ? 'W' : 'B');
-            return sb.ToString();
-        }
-
-        private List<TAH> srovnatTahy(Button[,] hraciPole, int[,] stavPole, bool bilyNaRade)
-        {
-            List<TAH> tahy = GeneraceTahuAI(stavPole, hraciPole, bilyNaRade, false);
-            if (tahy.Count <= 0) { return tahy; }
-
-            List<TAH> sebraniList = new List<TAH>();
-            List<TAH> povyseniList = new List<TAH>();
-            List<TAH> ostatni = new List<TAH>();
-
-            foreach (TAH move in tahy)
-            {
-                int[] souradnice = move.To;
-                string vybranaFigurka = hraciPole[move.From[0], move.From[1]].Tag.ToString();
-                string captureFiurka = hraciPole[souradnice[0], souradnice[1]].Tag?.ToString();
-
-                if (captureFiurka != null && ((Char.IsUpper(captureFiurka[0]) && !bilyNaRade) || (Char.IsLower(captureFiurka[0]) && bilyNaRade)))
+                else if (realizacePohybu.jeCasteling(figurky[tah.Odkud], tah))
                 {
-                    sebraniList.Add(move);
+                    tahy[i].Priorita = 999999999;
                 }
-                else if ((souradnice[0] == 0 || souradnice[0] == 7) && vybranaFigurka.ToLower() == "p")
+                else if (figurky[tah.Kam] != TahFigurka.Prazdne || realizacePohybu.jePovyseni(figurky[tah.Odkud], tah.Kam))
                 {
-                    povyseniList.Add(move);
+                    tahy[i].Priorita = 1000000000 + hodnotaSebrani(tah);
+                }
+                else if (tah.Odkud == killer.Odkud && tah.Kam == killer.Kam)
+                {
+                    tahy[i].Priorita = 1000000000;
                 }
                 else
                 {
-                    ostatni.Add(move);
+                    tahy[i].Priorita = Math.Min(historie[figurky[tah.Odkud] * 64 + tah.Kam], 999999999);
                 }
             }
-
-            tahy.Clear();
-            tahy.AddRange(sebraniList);
-            tahy.AddRange(povyseniList);
-            tahy.AddRange(ostatni);
-
-            return tahy;
         }
-        public List<TAH> GeneraceTahuAI(int[,] stavPole, Button[,] hraciPole, bool bilyNaRade, bool captureMoves)
-        {
-            List<TAH> moves = new List<TAH>();
 
-            for (int y = 0; y < 8; y++)
+        private int hodnotaSebrani(TAH tah)
+        {
+            int hodnota = evaluaceFigurek.hodnotaFigurky(figurky[tah.Kam]) * 16 - evaluaceFigurek.hodnotaFigurky(figurky[tah.Odkud]);
+            if (realizacePohybu.jePovyseni(figurky[tah.Odkud], tah.Kam))
             {
-                for (int x = 0; x < 8; x++)
-                {
-                    Button b = hraciPole[y, x];
-                    if (b.Tag == null) continue;
-
-                    string figurkaTag = b.Tag.ToString();
-                    if (((bilyNaRade && char.IsUpper(figurkaTag[0])) || (!bilyNaRade && char.IsLower(figurkaTag[0]))))
-                    {
-                        List<int> tahy = detekceSachu.tahyProtiSachuMatu(stavPole, hraciPole, bilyNaRade, b);
-                        if (tahy.Count <= 0) continue;
-
-
-                        if (!captureMoves)
-                        {
-
-                            int[] souradniceFigurky = [y, x];
-                            for (int i = 0; i < tahy.Count; i += 2)
-                            {
-                                moves.Add(new TAH(souradniceFigurky, new int[] { tahy[i], tahy[i + 1] }));
-                            }
-                        }
-
-                        else if (captureMoves)
-                        {
-
-                            int[] souradniceFigurky = [y, x];
-                            for (int i = 0; i < tahy.Count; i += 2)
-                            {
-                                string figSebrat = hraciPole[tahy[i], tahy[i + 1]].Tag?.ToString();
-                                if (figSebrat != null)
-                                {
-                                    if ((bilyNaRade == false && char.IsUpper(figSebrat[0])) || (bilyNaRade == true && char.IsLower(figSebrat[0])))
-                                    {
-                                        moves.Add(new TAH(souradniceFigurky, new int[] { tahy[i], tahy[i + 1] }));
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                hodnota += evaluaceFigurek.QueenValue * 16;
             }
-
-            return moves;
+            return hodnota;
         }
 
-
-        private Button[,] polozeniFigurek(string kodfigurky, int[] From, int[] To, Button[,] hraciPole)
+        private static TAH vyberDalsiTah(TAH[] tahy, int odIndexu, int pocet)
         {
-            hraciPole[From[0], From[1]].BackgroundImage = null;
-            hraciPole[From[0], From[1]].Tag = null;
-            hraciPole[To[0], To[1]].BackgroundImage = TridaFigurky.rozpoznavaniFigurek(kodfigurky);
-            hraciPole[To[0], To[1]].Tag = kodfigurky;
-            return hraciPole;
-        }
-
-        private int[,] updateStavHracihoPole(Button[,] hraciPole)
-        {
-            // podle Tagu, ne BackgroundImage - prohledavani hybe jen s Tagy
-            int[,] newStavHracihoPole = new int[8, 8];
-            for (int y = 0; y < 8; y++)
+            int nejlepsi = odIndexu;
+            for (int i = odIndexu + 1; i < pocet; i++)
             {
-                for (int x = 0; x < 8; x++)
+                if (tahy[i].Priorita > tahy[nejlepsi].Priorita)
                 {
-                    if (hraciPole[y, x].Tag != null)
-                    {
-                        newStavHracihoPole[y, x] = 1;
-                    }
-                    else
-                    {
-                        newStavHracihoPole[y, x] = 0;
-                    }
+                    nejlepsi = i;
                 }
             }
-            return newStavHracihoPole;
+            TAH tah = tahy[nejlepsi];
+            tahy[nejlepsi] = tahy[odIndexu];
+            tahy[odIndexu] = tah;
+            return tah;
         }
 
-        public int[] vratitAktualniPole()
+        private void vratTahSearch(TAH tah, char figurka, char sebranaFigurka, StavPartie puvodniStav)
         {
-            return aktualniSouradniceGlobal;
-        }
-        public int[] vratitMinulePole()
-        {
-            return minuleSouradniceGlobal;
-        }
-        public string vratitFigurku()
-        {
-            return vybranaFigurkaGlobal;
-        }
-        public Button vratitBtn()
-        {
-            return vybranaFigurkaBtnGlobal;
-        }
-        public string vratitSebranaFigurka()
-        {
-            return sebranaFigurkaGlobal;
-        }
-        public bool vratitPovysenibool()
-        {
-            return povyseni;
-        }
-        public int[] vratitEnpeasant()
-        {
-            return enpeasantGlobal;
+            stav = puvodniStav;
+            realizacePohybu.vratTah(figurky, tah, figurka, sebranaFigurka, puvodniStav.EnPeasant);
         }
 
-        public List<int[]> vratitMinTahy()
+        private bool opakujeSePozice(int ply)
         {
-            return posledniTahyList;
+            int posledni = pocetOdehranych + ply;
+            int prvni = Math.Max(0, posledni - stav.TahyBezSebrani);
+            for (int i = posledni - 4; i >= prvni; i -= 2)
+            {
+                if (klicePartie[i] == stav.Klic)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
-        public void endGameReset()
+        private bool maFigury(bool bily)
         {
-            posledniTahyList.Clear();
-            AktualnitTahIndex = 0;
+            return figurky.AsSpan().IndexOfAny(bily ? "QRBN" : "qrbn") != -1;
         }
-
-        public void getCisloTahu(int cislo)
-        {
-            AktualnitTahIndex = cislo;
-        }
-
-        public void getPosledniTah(int[] tah)
-        {
-            posledniTah = (int[])tah.Clone();
-            posledniTahyList.Add(posledniTah);
-        }
-
     }
 }

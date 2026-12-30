@@ -1,166 +1,223 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Windows.Forms;
+﻿using System.Collections.Generic;
 
 namespace šachys
 {
-    internal class TahFigurka
+    internal static class TahFigurka
     {
-        Dictionary<string, int[]> legalniTahy = new Dictionary<string, int[]>()
+        public const char Prazdne = ' ';
+
+        public static readonly int[][] TahyKone = vytvorSkoky([-1, -2, 1, -2, -1, 2, 1, 2, -2, 1, -2, -1, 2, 1, 2, -1]);
+        public static readonly int[][] TahyKrale = vytvorSkoky([0, -1, 0, 1, 1, 0, -1, 0, -1, 1, 1, 1, 1, -1, -1, -1]);
+        public static readonly int[][] Paprsky = vytvorPaprsky([-1, 0, 1, 0, 0, 1, 0, -1, -1, 1, 1, -1, -1, -1, 1, 1]);
+
+        public static bool jeBila(char figurka)
         {
-            {"p", [1,0]},
-            {"P", [-1,0]},
-            {"p2", [1,0  ,2,0]},
-            {"P2", [-1,0, -2,0]},
-            {"p3", [1,-1,1,1]},
-            {"P3", [-1,-1,-1,1]},
-            {"k", [0,-1,0,1,1,0,-1,0,-1,1,1,1,1,-1,-1,-1]},
-            {"q", [-1,0,-2,0,-3,0,-4,0,-5,0,-6,0,-7,0  ,1,0,2,0,3,0,4,0,5,0,6,0,7,0  ,0,1,0,2,0,3,0,4,0,5,0,6,0,7  ,0,-1,0,-2,0,-3,0,-4,0,-5,0,-6,0,-7  ,-1,1,-2,2,-3,3,-4,4,-5,5,-6,6,-7,7  ,1,-1,2,-2,3,-3,4,-4,5,-5,6,-6,7,-7  ,-1,-1,-2,-2,-3,-3,-4,-4,-5,-5,-6,-6,-7,-7  ,1,1,2,2,3,3,4,4,5,5,6,6,7,7]},
-            {"b", [-1,1,-2,2,-3,3,-4,4,-5,5,-6,6,-7,7  ,1,-1,2,-2,3,-3,4,-4,5,-5,6,-6,7,-7  ,-1,-1,-2,-2,-3,-3,-4,-4,-5,-5,-6,-6,-7,-7  ,1,1,2,2,3,3,4,4,5,5,6,6,7,7]},
-            {"r", [-1,0,-2,0,-3,0,-4,0,-5,0,-6,0,-7,0  ,1,0,2,0,3,0,4,0,5,0,6,0,7,0  ,0,1,0,2,0,3,0,4,0,5,0,6,0,7  ,0,-1,0,-2,0,-3,0,-4,0,-5,0,-6,0,-7]},
-            {"n", [-1,-2,1,-2  ,-1,2,1,2  ,-2,1,-2,-1  ,2,1,2,-1]},
-        };
-        public List<int> vypocetTahu(int[] cisloAktualnihoPole, string kodFigurky, int[,] stavFigurek, Button[,] hraciPole)
-        {
-            List<int> tahy = new List<int>();
-            string tempKodFigurky = kodFigurky;
-
-            if (kodFigurky != "p" && kodFigurky != "P")
-            {
-                kodFigurky = kodFigurky.ToLower();
-            }
-
-            if (kodFigurky == "p" || kodFigurky == "P")
-            {
-                tahy = pesakCapture(cisloAktualnihoPole, kodFigurky, hraciPole);
-                if (cisloAktualnihoPole[0] == 6 || cisloAktualnihoPole[0] == 1)
-                {
-                    int y = cisloAktualnihoPole[0] + legalniTahy[kodFigurky + "2"][0];
-                    int x = cisloAktualnihoPole[1] + legalniTahy[kodFigurky + "2"][1];
-                    int yT = cisloAktualnihoPole[0] + legalniTahy[kodFigurky + "2"][2];
-                    int xT = cisloAktualnihoPole[1] + legalniTahy[kodFigurky + "2"][3];
-                    if (hraciPole[y, x].Tag == null)
-                    {
-                        tahy.Add(cisloAktualnihoPole[0] + legalniTahy[kodFigurky][0]);
-                        tahy.Add(cisloAktualnihoPole[1] + legalniTahy[kodFigurky][1]);
-                    }
-                    if (xT < 8 && xT >= 0 && yT < 8 && yT >= 0 && stavFigurek[y, x] == 0)
-                    {
-                        if (hraciPole[yT, xT].Tag == null)
-                        {
-                            tahy.Add(yT);
-                            tahy.Add(xT);
-                        }
-                    }
-                }
-
-                else
-                {
-                    int y = cisloAktualnihoPole[0] + legalniTahy[kodFigurky + "2"][0];
-                    int x = cisloAktualnihoPole[1] + legalniTahy[kodFigurky + "2"][1];
-                    if (x < 8 && x >= 0 && y < 8 && y >= 0 && stavFigurek[y, x] == 0)
-                    {
-                        if (hraciPole[y, x].Tag == null)
-                        {
-                            tahy.Add(cisloAktualnihoPole[0] + legalniTahy[kodFigurky][0]);
-                            tahy.Add(cisloAktualnihoPole[1] + legalniTahy[kodFigurky][1]);
-                        }
-                    }
-                }
-            }
-
-            else if (kodFigurky == "n" || kodFigurky == "k")
-            {
-                for (int i = 0; i < legalniTahy[kodFigurky].Length; i += 2)
-                {
-                    int y = cisloAktualnihoPole[0] + legalniTahy[kodFigurky][i];
-                    int x = cisloAktualnihoPole[1] + legalniTahy[kodFigurky][i + 1];
-                    if (x < 8 && x >= 0 && y < 8 && y >= 0)
-                    {
-                        if (hraciPole[y, x].Tag != null)
-                        {
-                            if (hraciPole[y, x].Tag != null &&
-                                ((Char.IsUpper(hraciPole[y, x].Tag.ToString()[0]) && !Char.IsUpper(tempKodFigurky[0])) ||
-                                (!Char.IsUpper(hraciPole[y, x].Tag.ToString()[0]) && Char.IsUpper(tempKodFigurky[0]))))
-                            {
-                                tahy.Add(y);
-                                tahy.Add(x);
-                            }
-                        }
-                        else
-                        {
-                            tahy.Add(y);
-                            tahy.Add(x);
-                        }
-                    }
-                }
-            }
-
-            else
-            {
-                for (int i = 0; i < legalniTahy[kodFigurky].Length; i += 2)
-                {
-                    int y = cisloAktualnihoPole[0] + legalniTahy[kodFigurky][i];
-                    int x = cisloAktualnihoPole[1] + legalniTahy[kodFigurky][i + 1];
-                    if (x < 8 && x >= 0 && y < 8 && y >= 0)
-                    {
-                        if (stavFigurek[y, x] != 1)
-                        {
-                            tahy.Add(y);
-                            tahy.Add(x);
-                        }
-                        else
-                        {
-                            if (hraciPole[y, x].Tag != null &&
-                                ((Char.IsUpper(hraciPole[y, x].Tag.ToString()[0]) && !Char.IsUpper(tempKodFigurky[0])) ||
-                                (!Char.IsUpper(hraciPole[y, x].Tag.ToString()[0]) && Char.IsUpper(tempKodFigurky[0]))))
-                            {
-                                tahy.Add(y);
-                                tahy.Add(x);
-                            }
-                            int stranyPohybu = ((i / 14) + 1) * 14;
-                            i = stranyPohybu - 2;
-                        }
-                    }
-                }
-            }
-            return tahy;
+            return figurka < 'a' && figurka != Prazdne;
         }
 
-        public List<int> pesakCapture(int[] cisloAktualnihoPole, string kodFigurky, Button[,] hraciPole)
+        public static bool jeCerna(char figurka)
         {
-            List<int> tahy = new List<int>();
-
-            int y = cisloAktualnihoPole[0] + legalniTahy[kodFigurky + "3"][0];
-            int x = cisloAktualnihoPole[1] + legalniTahy[kodFigurky + "3"][1];
-            if (x < 8 && x >= 0 && y < 8 && y >= 0)
-            {
-                if (hraciPole[y, x].Tag != null)
-                {
-                    if ((Char.IsUpper(hraciPole[y, x].Tag.ToString()[0]) && !Char.IsUpper(kodFigurky[0])) || (!Char.IsUpper(hraciPole[y, x].Tag.ToString()[0]) && Char.IsUpper(kodFigurky[0])))
-                    {
-                        tahy.Add(y);
-                        tahy.Add(x);
-                    }
-                }
-            }
-
-            y = cisloAktualnihoPole[0] + legalniTahy[kodFigurky + "3"][2];
-            x = cisloAktualnihoPole[1] + legalniTahy[kodFigurky + "3"][3];
-            if (x < 8 && x >= 0 && y < 8 && y >= 0)
-            {
-                if (hraciPole[y, x].Tag != null)
-                {
-                    if ((Char.IsUpper(hraciPole[y, x].Tag.ToString()[0]) && !Char.IsUpper(kodFigurky[0])) || (!Char.IsUpper(hraciPole[y, x].Tag.ToString()[0]) && Char.IsUpper(kodFigurky[0])))
-                    {
-                        tahy.Add(y);
-                        tahy.Add(x);
-                    }
-                }
-            }
-
-            return tahy;
+            return figurka >= 'a';
         }
 
+        public static int vypocetTahu(char[] figurky, bool bilyNaRade, StavPartie stav, bool jenSebrani, TAH[] tahy)
+        {
+            int pocet = 0;
+            for (int pole = 0; pole < 64; pole++)
+            {
+                char figurka = figurky[pole];
+                if (bilyNaRade ? !jeBila(figurka) : !jeCerna(figurka))
+                {
+                    continue;
+                }
+
+                switch (figurka)
+                {
+                    case 'P':
+                    case 'p':
+                        pocet = tahyPesce(figurky, pole, bilyNaRade, jenSebrani, tahy, pocet);
+                        break;
+                    case 'N':
+                    case 'n':
+                        pocet = tahySkokem(figurky, pole, TahyKone[pole], bilyNaRade, jenSebrani, tahy, pocet);
+                        break;
+                    case 'K':
+                    case 'k':
+                        pocet = tahySkokem(figurky, pole, TahyKrale[pole], bilyNaRade, jenSebrani, tahy, pocet);
+                        break;
+                    case 'R':
+                    case 'r':
+                        pocet = tahyPaprskem(figurky, pole, 0, 4, bilyNaRade, jenSebrani, tahy, pocet);
+                        break;
+                    case 'B':
+                    case 'b':
+                        pocet = tahyPaprskem(figurky, pole, 4, 8, bilyNaRade, jenSebrani, tahy, pocet);
+                        break;
+                    case 'Q':
+                    case 'q':
+                        pocet = tahyPaprskem(figurky, pole, 0, 8, bilyNaRade, jenSebrani, tahy, pocet);
+                        break;
+                }
+            }
+
+            if (stav.EnPeasant != 0)
+            {
+                pocet = tahyEnPeasant(figurky, stav.EnPeasant, bilyNaRade, tahy, pocet);
+            }
+            if (!jenSebrani)
+            {
+                pocet = tahyCasteling(figurky, stav.Casteling, bilyNaRade, tahy, pocet);
+            }
+            return pocet;
+        }
+
+        private static int tahyEnPeasant(char[] figurky, int enPeasant, bool bily, TAH[] tahy, int pocet)
+        {
+            char pesec = bily ? 'P' : 'p';
+            int polePodCilem = enPeasant + (bily ? 8 : -8);
+            if (enPeasant % 8 > 0 && figurky[polePodCilem - 1] == pesec)
+            {
+                tahy[pocet++] = new TAH(polePodCilem - 1, enPeasant);
+            }
+            if (enPeasant % 8 < 7 && figurky[polePodCilem + 1] == pesec)
+            {
+                tahy[pocet++] = new TAH(polePodCilem + 1, enPeasant);
+            }
+            return pocet;
+        }
+
+        private static int tahyCasteling(char[] figurky, int casteling, bool bily, TAH[] tahy, int pocet)
+        {
+            int poleKrale = bily ? 60 : 4;
+            int prvniRoh = bily ? 2 : 0;
+            for (int roh = prvniRoh; roh < prvniRoh + 2; roh++)
+            {
+                int poleVeze = realizacePohybu.RohyVezi[roh];
+                if ((casteling & (1 << roh)) != 0 && realizacePohybu.muzeCasteling(figurky, poleKrale, poleVeze))
+                {
+                    tahy[pocet++] = new TAH(poleKrale, poleVeze);
+                }
+            }
+            return pocet;
+        }
+
+        private static int tahyPesce(char[] figurky, int pole, bool bily, bool jenSebrani, TAH[] tahy, int pocet)
+        {
+            int radek = pole / 8;
+            int sloupec = pole % 8;
+            int krok = bily ? -8 : 8;
+            int predPolem = pole + krok;
+            if (predPolem < 0 || predPolem > 63)
+            {
+                return pocet;
+            }
+
+            if (sloupec > 0 && jeSouper(figurky[predPolem - 1], bily))
+            {
+                tahy[pocet++] = new TAH(pole, predPolem - 1);
+            }
+            if (sloupec < 7 && jeSouper(figurky[predPolem + 1], bily))
+            {
+                tahy[pocet++] = new TAH(pole, predPolem + 1);
+            }
+
+            bool povyseni = predPolem < 8 || predPolem > 55;
+            if (figurky[predPolem] != Prazdne || (jenSebrani && !povyseni))
+            {
+                return pocet;
+            }
+            tahy[pocet++] = new TAH(pole, predPolem);
+
+            if (!jenSebrani && radek == (bily ? 6 : 1) && figurky[predPolem + krok] == Prazdne)
+            {
+                tahy[pocet++] = new TAH(pole, predPolem + krok);
+            }
+            return pocet;
+        }
+
+        private static int tahySkokem(char[] figurky, int pole, int[] cile, bool bily, bool jenSebrani, TAH[] tahy, int pocet)
+        {
+            foreach (int kam in cile)
+            {
+                char cil = figurky[kam];
+                if (cil == Prazdne ? !jenSebrani : jeSouper(cil, bily))
+                {
+                    tahy[pocet++] = new TAH(pole, kam);
+                }
+            }
+            return pocet;
+        }
+
+        private static int tahyPaprskem(char[] figurky, int pole, int odSmeru, int doSmeru, bool bily, bool jenSebrani, TAH[] tahy, int pocet)
+        {
+            for (int smer = odSmeru; smer < doSmeru; smer++)
+            {
+                foreach (int kam in Paprsky[pole * 8 + smer])
+                {
+                    char cil = figurky[kam];
+                    if (cil == Prazdne)
+                    {
+                        if (!jenSebrani)
+                        {
+                            tahy[pocet++] = new TAH(pole, kam);
+                        }
+                        continue;
+                    }
+                    if (jeSouper(cil, bily))
+                    {
+                        tahy[pocet++] = new TAH(pole, kam);
+                    }
+                    break;
+                }
+            }
+            return pocet;
+        }
+
+        private static bool jeSouper(char figurka, bool bily)
+        {
+            return bily ? jeCerna(figurka) : jeBila(figurka);
+        }
+
+        private static int[][] vytvorSkoky(int[] posuny)
+        {
+            int[][] skoky = new int[64][];
+            for (int pole = 0; pole < 64; pole++)
+            {
+                List<int> cile = new List<int>();
+                for (int i = 0; i < posuny.Length; i += 2)
+                {
+                    int y = pole / 8 + posuny[i];
+                    int x = pole % 8 + posuny[i + 1];
+                    if (y >= 0 && y < 8 && x >= 0 && x < 8)
+                    {
+                        cile.Add(y * 8 + x);
+                    }
+                }
+                skoky[pole] = cile.ToArray();
+            }
+            return skoky;
+        }
+
+        private static int[][] vytvorPaprsky(int[] smery)
+        {
+            int[][] paprsky = new int[64 * 8][];
+            for (int pole = 0; pole < 64; pole++)
+            {
+                for (int smer = 0; smer < 8; smer++)
+                {
+                    List<int> cile = new List<int>();
+                    int y = pole / 8 + smery[smer * 2];
+                    int x = pole % 8 + smery[smer * 2 + 1];
+                    while (y >= 0 && y < 8 && x >= 0 && x < 8)
+                    {
+                        cile.Add(y * 8 + x);
+                        y += smery[smer * 2];
+                        x += smery[smer * 2 + 1];
+                    }
+                    paprsky[pole * 8 + smer] = cile.ToArray();
+                }
+            }
+            return paprsky;
+        }
     }
 }

@@ -1,29 +1,46 @@
 ﻿using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using šachys.Properties;
 
 namespace šachys
 {
-    internal class TridaFigurky
+    internal static class TridaFigurky
     {
-        Dictionary<string, Image> CestakFigurkam = new Dictionary<string, Image>()
+        private static readonly Dictionary<char, Bitmap> originaly = new Dictionary<char, Bitmap>()
         {
-            {"k", šachys.Properties.Resources.KingB},
-            {"K", šachys.Properties.Resources.KingW},
-            {"q", šachys.Properties.Resources.QueenB},
-            {"Q", šachys.Properties.Resources.QueenW},
-            {"b", šachys.Properties.Resources.BishopB},
-            {"B", šachys.Properties.Resources.BishopW},
-            {"r", šachys.Properties.Resources.RookB},
-            {"R", šachys.Properties.Resources.RookW},
-            {"p", šachys.Properties.Resources.PawnB},
-            {"P", šachys.Properties.Resources.PawnW},
-            {"n", šachys.Properties.Resources.KnightB},
-            {"N", šachys.Properties.Resources.KnightW},
-
+            {'k', Resources.KingB},
+            {'K', Resources.KingW},
+            {'q', Resources.QueenB},
+            {'Q', Resources.QueenW},
+            {'b', Resources.BishopB},
+            {'B', Resources.BishopW},
+            {'r', Resources.RookB},
+            {'R', Resources.RookW},
+            {'p', Resources.PawnB},
+            {'P', Resources.PawnW},
+            {'n', Resources.KnightB},
+            {'N', Resources.KnightW},
         };
-        public Image rozpoznavaniFigurek(string kodFigurky)
+
+        public static Dictionary<char, Bitmap> nacistObrazky(int velikost)
         {
-            return CestakFigurkam[kodFigurky];
+            Dictionary<char, Bitmap> obrazky = new Dictionary<char, Bitmap>();
+            foreach (var original in originaly)
+            {
+                obrazky[original.Key] = zmensit(original.Value, velikost);
+            }
+            return obrazky;
+        }
+
+        private static Bitmap zmensit(Bitmap original, int velikost)
+        {
+            Bitmap obrazek = new Bitmap(velikost, velikost);
+            using Graphics graphics = Graphics.FromImage(obrazek);
+            graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            graphics.DrawImage(original, 0, 0, velikost, velikost);
+            return obrazek;
         }
     }
 }

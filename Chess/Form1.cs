@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
-using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -13,61 +12,56 @@ namespace šachys
 {
     public partial class Form1 : Form
     {
-        int poleSize = 8;
-        public Button[,] hraciPole = new Button[8, 8];
-        int velikostPolicka = 70;
-        public int[,] stavHracihoPole = {
-            {0,0,0,0,0,0,0,0},
-            {0,0,0,0,0,0,0,0},
-            {0,0,0,0,0,0,0,0},
-            {0,0,0,0,0,0,0,0},
-            {0,0,0,0,0,0,0,0},
-            {0,0,0,0,0,0,0,0},
-            {0,0,0,0,0,0,0,0},
-            {0,0,0,0,0,0,0,0},
-        };
-        bool hratProtiAI = true;
-        int cislotahu = 0;
-        List<string> cernyCapturedString = new List<string>();
-        List<string> bilyCapturedString = new List<string>();
+        const int velikostPolicka = 70;
+        const int sirkaSachovnice = velikostPolicka * 8;
+        const int vyskaSebranych = 36;
+        const int okraj = 24;
+        const int mezera = 12;
+        const int sirkaPanelu = 260;
+        const int vyskaTlacitka = 44;
+        const int panelX = okraj + sirkaSachovnice + okraj;
+        const int sachovniceY = okraj + vyskaSebranych + mezera;
+        const int spodek = sachovniceY + sirkaSachovnice + mezera + vyskaSebranych;
+        const int sirkaOkna = panelX + sirkaPanelu + okraj;
+        const int vyskaOkna = spodek + okraj;
+        const string PostaveniFigurek = "r00r07n01n06b02b05q03k04p10p11p12p13p14p15p16p17P60P61P62P63P64P65P66P67R70R77N71N76B72B75Q73K74";
+
         Stopwatch casomira = new Stopwatch();
         Timer aktualizaceCasomiry;
 
         ChessKomp ChessKomp = new ChessKomp();
-        TridaFigurky figurka = new TridaFigurky();
-        TahFigurka TahFigurka = new TahFigurka();
-        realizacePohybu realizacePohybu = new realizacePohybu();
-        detekceSachu detekceSachu = new detekceSachu();
-        Povyseni povyseni;
-        SachmatRemiza sachmatRemiza = new SachmatRemiza();
-        evaluaceFigurek evaluaceFigurek = new evaluaceFigurek();
-
-        ListBox poleTahy = new ListBox();
-        Button OnOffAI = new Button();
-        Button Nacist = new Button();
-        Button Ulozit = new Button();
-        DataGridView cernySebran = new DataGridView();
-        DataGridView bilySebran = new DataGridView();
         vypisTahu vypisTahu = new vypisTahu();
-        Color barvaLicha = Color.FromArgb(95, 129, 62);
-        Color barvaSuda = Color.FromArgb(235, 236, 208);
-        string PostaveniFigurek = "r00r07n01n06b02b05q03k04p10p11p12p13p14p15p16p17P60P61P62P63P64P65P66P67R70R77N71N76B72B75Q73K74";
 
+        Sachovnice sachovnice = new Sachovnice();
+        SebraneFigurky cernySebran = new SebraneFigurky();
+        SebraneFigurky bilySebran = new SebraneFigurky();
+        SeznamTahu poleTahy = new SeznamTahu();
+        Label stavHry = new Label();
+        Label cas = new Label();
+        Tlacitko OnOffAI = new Tlacitko("Počítač: zapnutý");
+        Tlacitko HratSam = new Tlacitko("Nechat hrát počítač");
+        Tlacitko Nacist = new Tlacitko("Načíst");
+        Tlacitko Ulozit = new Tlacitko("Uložit");
 
+        char[] figurky;
+        List<int> posledniTahy = new List<int>();
+        int vybranePole = -1;
+        bool zrusitPoPusteni = false;
+        StavPartie stav;
+        List<ulong> odehranePozice = new List<ulong>();
+        bool bilyNaRade = true;
+        bool hratProtiAI = true;
+        int aktualniPolicko = 0;
+        bool pocitacHrajeSam = false;
+        bool pocitacPremysli = false;
 
         public Form1()
         {
-            povyseni = new Povyseni(this);
-            povyseni.Hide();
             InitializeComponent();
             kresleniHracihoPole();
-            kresleniFigurek(PostaveniFigurek, hraciPole);
-            this.MaximizeBox = false;
-            this.FormBorderStyle = FormBorderStyle.FixedSingle;
-            this.BackColor = Color.Black;
+            novaHra();
 
             aktualizaceCasomiry = new Timer();
-
             aktualizaceCasomiry.Interval = 1000;
             aktualizaceCasomiry.Tick += Tick;
             aktualizaceCasomiry.Start();
@@ -75,652 +69,426 @@ namespace šachys
 
         private void kresleniHracihoPole()
         {
-            cernySebran.Location = new Point(15, 15);
-            cernySebran.Size = new Size(velikostPolicka * 8, Convert.ToInt16(velikostPolicka * 75 / 100));
-            cernySebran.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.AllCells;
-            cernySebran.RowTemplate.Height = Convert.ToInt16(velikostPolicka * 75 / 100);
-            cernySebran.ColumnHeadersVisible = false;
-            cernySebran.RowHeadersVisible = false;
-            cernySebran.AllowUserToAddRows = false;
-            cernySebran.AllowUserToDeleteRows = false;
-            cernySebran.RowCount = 1;
-            cernySebran.ReadOnly = true;
-            cernySebran.BackgroundColor = Color.Black;
-            cernySebran.GridColor = this.BackColor;
-            cernySebran.ScrollBars = ScrollBars.None;
+            this.BackColor = Barvy.Pozadi;
+            this.DoubleBuffered = true;
+            this.ClientSize = new Size(sirkaOkna, vyskaOkna);
+            this.MinimumSize = this.SizeFromClientSize(new Size(sirkaOkna / 2, vyskaOkna / 2));
 
-            bilySebran.Location = new Point(15, 30 + cernySebran.Height + (poleSize * velikostPolicka) + 15);
-            bilySebran.Size = new Size(velikostPolicka * 8, Convert.ToInt16(velikostPolicka * 75 / 100));
-            bilySebran.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.AllCells;
-            bilySebran.RowTemplate.Height = Convert.ToInt16(velikostPolicka * 75 / 100);
-            bilySebran.ColumnHeadersVisible = false;
-            bilySebran.RowHeadersVisible = false;
-            bilySebran.AllowUserToAddRows = false;
-            bilySebran.AllowUserToDeleteRows = false;
-            bilySebran.RowCount = 1;
-            bilySebran.ReadOnly = true;
-            bilySebran.BackgroundColor = Color.Black;
-            bilySebran.GridColor = this.BackColor;
-            bilySebran.ScrollBars = ScrollBars.None;
-
-
-            for (int y = 0; y < poleSize; y++)
-            {
-                for (int x = 0; x < poleSize; x++)
-                {
-                    Button button = new Button
-                    {
-                        Size = new Size(velikostPolicka, velikostPolicka),
-                        Text = null,
-                        BackgroundImageLayout = ImageLayout.Zoom
-                    };
-                    if (x == 0)
-                    {
-                        button.Location = new Point(15, y * velikostPolicka + 30 + cernySebran.Height);
-                    }
-                    else
-                    {
-                        button.Location = new Point(x * velikostPolicka + 15, y * velikostPolicka + 30 + cernySebran.Height);
-                    }
-                    button.FlatStyle = FlatStyle.Flat;
-                    button.FlatAppearance.BorderSize = 0;
-                    if ((y + x) % 2 == 0)
-                    {
-                        button.BackColor = barvaSuda;
-                        button.FlatAppearance.MouseOverBackColor = barvaSuda;
-                        button.FlatAppearance.MouseDownBackColor = barvaSuda;
-                    }
-
-                    else
-                    {
-                        button.BackColor = barvaLicha;
-                        button.FlatAppearance.MouseOverBackColor = barvaLicha;
-                        button.FlatAppearance.MouseDownBackColor = barvaLicha;
-                    }
-                    button.Click += pole_Click;
-                    this.Controls.Add(button);
-                    hraciPole[y, x] = button;
-                }
-            }
-            poleTahy.Location = new Point(poleSize * velikostPolicka + 35, 30 + cernySebran.Height);
-            poleTahy.Size = new Size(150, poleSize * velikostPolicka + 15);
-            poleTahy.Font = new Font(poleTahy.Font.FontFamily, 15,FontStyle.Bold);
-            poleTahy.SelectedIndexChanged += poleTahyIndex;
-            poleTahy.ForeColor = Color.White;
-            poleTahy.BackColor = Color.DarkSlateGray;
-
-
-            Nacist.Text = "Load";
-            Nacist.BackColor = Color.White;
-            Nacist.ForeColor = Color.Black;
-            Nacist.FlatAppearance.BorderSize = 0;
-            Nacist.FlatStyle = FlatStyle.Flat;
-            Nacist.Font = new Font(poleTahy.Font.FontFamily, 13, FontStyle.Bold);
-            Nacist.TextAlign = ContentAlignment.MiddleCenter;
-            Nacist.Click += LoadXml;
-            Nacist.Location = new Point(poleTahy.Location.X, poleTahy.Location.Y + 15 + (poleSize * velikostPolicka));
-            Nacist.Size = new Size(Convert.ToInt32(poleTahy.Width * 0.5) - 5, cernySebran.Height);
-
-            Ulozit.Text = "Save";
-            Ulozit.BackColor = Color.White;
-            Ulozit.ForeColor = Color.Black;
-            Ulozit.FlatAppearance.BorderSize = 0;
-            Ulozit.FlatStyle = FlatStyle.Flat;
-            Ulozit.Font = new Font(poleTahy.Font.FontFamily, 13, FontStyle.Bold);
-            Ulozit.TextAlign = ContentAlignment.MiddleCenter;
-            Ulozit.Click += SaveXml;
-            Ulozit.Location = new Point(Nacist.Location.X + Nacist.Width + 10, Nacist.Location.Y);
-            Ulozit.Size = Nacist.Size;
-
-            OnOffAI.Text = "On/Off AI";
-            OnOffAI.BackColor = Color.Green;
-            OnOffAI.ForeColor = Color.Black;
-            OnOffAI.FlatAppearance.BorderSize = 0;
-            OnOffAI.FlatStyle = FlatStyle.Flat;
-            OnOffAI.Font = new Font(poleTahy.Font.FontFamily, 13, FontStyle.Bold);
-            OnOffAI.TextAlign = ContentAlignment.MiddleCenter;
+            sachovnice.MouseDown += pole_MouseDown;
+            sachovnice.MouseMove += pole_MouseMove;
+            sachovnice.MouseUp += pole_MouseUp;
+            stavHry.ForeColor = Barvy.TextTlumeny;
+            cas.ForeColor = Barvy.Text;
+            poleTahy.MouseClick += poleTahyIndex;
+            HratSam.Click += HratSamClick;
+            OnOffAI.BackColor = Barvy.PoleLiche;
             OnOffAI.Click += OnOff;
-            OnOffAI.Location = new Point(poleTahy.Location.X, poleTahy.Location.Y - Nacist.Height - 15);
-            OnOffAI.Size = new Size(poleTahy.Width ,Nacist.Height);
+            Ulozit.Click += SaveXml;
+            Nacist.Click += LoadXml;
 
-
-
-
-            this.Controls.Add(OnOffAI);
-            this.Controls.Add(Ulozit);
-            this.Controls.Add(Nacist);
-            this.Controls.Add(poleTahy);
-            this.Controls.Add(cernySebran);
-            this.Controls.Add(bilySebran);
-
-            this.Size = new Size((poleSize * velikostPolicka) + poleTahy.Width + 70, poleSize * velikostPolicka + cernySebran.Height + bilySebran.Height + 95);
+            this.Controls.AddRange([sachovnice, stavHry, cas, HratSam, OnOffAI, Ulozit, Nacist, poleTahy, cernySebran, bilySebran]);
+            this.Resize += (sender, e) => rozlozeni();
+            rozlozeni();
         }
 
-        public void kresleniFigurek(string PostaveniFigurek, Button[,] tempHraciPole)
+        private void rozlozeni()
         {
-            foreach (Button v in tempHraciPole)
+            if (this.WindowState == FormWindowState.Minimized)
             {
-                v.BackgroundImage = null;
-                v.Tag = null;
+                return;
             }
 
-            for (int y = 0; y < stavHracihoPole.GetLength(0); y++)
+            int policko = Math.Min(this.ClientSize.Width * velikostPolicka / sirkaOkna, this.ClientSize.Height * velikostPolicka / vyskaOkna);
+            if (policko != aktualniPolicko)
             {
-                for (int x = 0; x < stavHracihoPole.GetLength(1); x++)
-                {
-                    stavHracihoPole[y, x] = 0;
-                }
+                aktualniPolicko = policko;
+                zmenitVelikostObsahu();
             }
 
-            for (int i = 0; i < PostaveniFigurek.Length; i += 3)
-            {
-                char yT = PostaveniFigurek[i + 1];
-                char xT = PostaveniFigurek[i + 2];
-                int y = yT - '0';
-                int x = xT - '0';
-                char pismeno = PostaveniFigurek[i];
-                tempHraciPole[y, x].BackgroundImage = figurka.rozpoznavaniFigurek(pismeno.ToString());
-                tempHraciPole[y, x].Tag = pismeno.ToString();
-                stavHracihoPole[y, x] = 1;
-            }
+            const int ulozitY = spodek - vyskaTlacitka;
+            const int onOffY = ulozitY - mezera - vyskaTlacitka;
+            const int hratSamY = onOffY - mezera - vyskaTlacitka;
+            const int seznamY = okraj + 88;
+            const int sirkaPolovicniho = (sirkaPanelu - mezera) / 2;
+
+            this.SuspendLayout();
+            umistit(cernySebran, okraj, okraj, sirkaSachovnice, vyskaSebranych);
+            umistit(sachovnice, okraj, sachovniceY, sirkaSachovnice, sirkaSachovnice);
+            umistit(bilySebran, okraj, spodek - vyskaSebranych, sirkaSachovnice, vyskaSebranych);
+            umistit(stavHry, panelX, okraj, sirkaPanelu, 26);
+            umistit(cas, panelX - 6, okraj + 24, sirkaPanelu, 52);
+            umistit(poleTahy, panelX, seznamY, sirkaPanelu, hratSamY - mezera - seznamY);
+            umistit(HratSam, panelX, hratSamY, sirkaPanelu, vyskaTlacitka);
+            umistit(OnOffAI, panelX, onOffY, sirkaPanelu, vyskaTlacitka);
+            umistit(Ulozit, panelX, ulozitY, sirkaPolovicniho, vyskaTlacitka);
+            umistit(Nacist, panelX + sirkaPolovicniho + mezera, ulozitY, sirkaPolovicniho, vyskaTlacitka);
+            this.ResumeLayout();
         }
 
-        public int[] souradniceMinulehoPolicka;
-        public int[] souradniceAktualnihoPolicka;
-        Button vybranaFigurkaBtn;
-        string vybranaFigurka;
+        private void umistit(Control prvek, int x, int y, int sirka, int vyska)
+        {
+            int posunX = (this.ClientSize.Width - zvetsit(sirkaOkna)) / 2;
+            int posunY = (this.ClientSize.Height - zvetsit(vyskaOkna)) / 2;
+            prvek.SetBounds(posunX + zvetsit(x), posunY + zvetsit(y), zvetsit(sirka), zvetsit(vyska));
+        }
 
-        public bool bilyNaRade = true;
-        private int[] EnPeasant = new int[2]{
-            0, 0
-        };
-        bool castled = false;
-        bool enpeasantChecker = false;
-        bool promoted = false;
-        bool KingBMove = false;
-        bool KingWMove = false;
-        string[] RookMoves = new string[4];
+        private int zvetsit(int rozmer)
+        {
+            return rozmer * aktualniPolicko / velikostPolicka;
+        }
+
+        private void zmenitVelikostObsahu()
+        {
+            float meritko = (float)aktualniPolicko / velikostPolicka;
+            Font pismoTlacitek = new Font("Segoe UI", 10.5f * meritko, FontStyle.Bold);
+            HratSam.Font = pismoTlacitek;
+            OnOffAI.Font = pismoTlacitek;
+            Ulozit.Font = pismoTlacitek;
+            Nacist.Font = pismoTlacitek;
+            stavHry.Font = new Font("Segoe UI", 11f * meritko);
+            poleTahy.Font = new Font("Segoe UI", 11f * meritko);
+            cas.Font = new Font("Segoe UI", 26f * meritko, FontStyle.Bold);
+
+            sachovnice.nastavVelikost(aktualniPolicko);
+            cernySebran.nastavVelikost(zvetsit(vyskaSebranych - 4));
+            bilySebran.nastavVelikost(zvetsit(vyskaSebranych - 4));
+        }
 
         private void Tick(object sender, EventArgs e)
         {
             if (casomira.IsRunning)
             {
-                this.Text = casomira.Elapsed.ToString(@"mm\:ss");
+                cas.Text = casomira.Elapsed.ToString(@"mm\:ss");
             }
         }
+
         private void OnOff(object sender, EventArgs e)
         {
             hratProtiAI = !hratProtiAI;
-            OnOffAI.BackColor = hratProtiAI ? Color.Green : Color.Red;
+            OnOffAI.Text = hratProtiAI ? "Počítač: zapnutý" : "Počítač: vypnutý";
+            OnOffAI.BackColor = hratProtiAI ? Barvy.PoleLiche : Barvy.PanelSvetly;
         }
 
-        private void poleTahyIndex(object sender, EventArgs e)
+        private void HratSamClick(object sender, EventArgs e)
         {
-            vybranaFigurka = null;
-            resetovaniBarevPolicek();
-            int selectedIndex = poleTahy.SelectedIndex;
-            if (selectedIndex >= 0 && selectedIndex < vypisTahu.historieHracihoPolePriPohybu.Count - 1)
+            nastavHraniSam(!pocitacHrajeSam);
+            if (pocitacHrajeSam && !pocitacPremysli)
             {
-                kresleniFigurek(vypisTahu.vypisPole(selectedIndex), hraciPole);
-                foreach (Button v in hraciPole)
-                {
-                    v.Enabled = false;
-                }
-            }
-
-            if (selectedIndex == vypisTahu.historieHracihoPolePriPohybu.Count - 1)
-            {
-                kresleniFigurek(vypisTahu.vypisPole(selectedIndex), hraciPole);
-                foreach (Button v in hraciPole)
-                {
-                    v.Enabled = true;
-                }
-            }
-
-            poleTahy.SelectedIndex = -1;
-        }
-
-        private async void pole_Click(object sender, EventArgs e)
-        {
-            if ((sender as Button).BackgroundImage != null && (sender as Button).Tag != null && vybranaFigurka == null)
-            {
-                souradniceMinulehoPolicka = realizacePohybu.hledacSouradnic(sender as Button, hraciPole);
-                vybranaFigurka = null;
-                string figurkaTag = (sender as Button).Tag.ToString();
-                if ((bilyNaRade == true && figurkaTag == figurkaTag.ToUpper()) || (bilyNaRade == false && figurkaTag == figurkaTag.ToLower()))
-                {
-                    vybranaFigurka = (sender as Button).Tag.ToString();
-                    vybranaFigurkaBtn = (sender as Button);
-                }
-                if (vybranaFigurka != null)
-                {
-                    mozneTahy(sender as Button);
-                    if (EnPeasant[0] > 0 && spravnaFigurkaNaEnPeasant())
-                    {
-                        if (detekceSachu.testTahuProtiSachuMatuEnPeasant(stavHracihoPole, hraciPole, bilyNaRade, vybranaFigurkaBtn, souradniceAktualnihoPolicka, (int[])EnPeasant.Clone()))
-                        {
-                            hraciPole[EnPeasant[0], EnPeasant[1]].BackColor = Color.Red;
-                        }
-                    }
-                }
-            }
-            else if (vybranaFigurka != null)
-            {
-                var tempStavHracihoPole = (int[,])stavHracihoPole.Clone();
-                souradniceAktualnihoPolicka = realizacePohybu.hledacSouradnic(sender as Button, hraciPole);
-
-                if (souradniceMinulehoPolicka[0] != souradniceAktualnihoPolicka[0] || souradniceMinulehoPolicka[1] != souradniceAktualnihoPolicka[1])
-                {
-                    string sebranaFigurka = "";
-                    if (hraciPole[souradniceAktualnihoPolicka[0], souradniceAktualnihoPolicka[1]].Tag != null)
-                    {
-                        sebranaFigurka = hraciPole[souradniceAktualnihoPolicka[0], souradniceAktualnihoPolicka[1]].Tag.ToString();
-                    }
-                    else if (EnPeasant[0] > 0)
-                    {
-                        if (hraciPole[EnPeasant[0] + (bilyNaRade ? 1 : -1), EnPeasant[1]].Tag != null)
-                        {
-                            sebranaFigurka = hraciPole[EnPeasant[0] + (bilyNaRade ? 1 : -1), EnPeasant[1]].Tag.ToString();
-                        }
-                    }
-
-                    if (vybranaFigurka.ToLower() == "p")
-                    {
-                        pesakSpecialPohyb(sender as Button);
-                    }
-                    if ((sender as Button).Tag != null && !detekceSachu.jeKralSach(hraciPole, bilyNaRade, stavHracihoPole) && castelingSpravneFigurky(sender as Button))
-                    {
-                        if (castelingTrue(sender as Button) && detekceSachu.testTahuProtiSachuMatuCastling(stavHracihoPole, hraciPole, bilyNaRade, vybranaFigurkaBtn, souradniceAktualnihoPolicka, RookMoves, KingBMove, KingWMove))
-                        {
-                            hraciPole = realizacePohybu.castlingMoveHandle(souradniceMinulehoPolicka, souradniceAktualnihoPolicka, vybranaFigurka, (sender as Button).Tag.ToString(), hraciPole, RookMoves, KingBMove, KingWMove);
-                            castled = realizacePohybu.vratitCastled();
-                            Array.Clear(EnPeasant, 0, 2);
-                        }
-                    }
-                    else
-                    {
-                        platneTahyHandle(vybranaFigurkaBtn);
-                    }
-                    stavHracihoPole = updateStavHracihoPole(hraciPole);
-
-                    if (JeZmenavHracimPoli(tempStavHracihoPole, stavHracihoPole))
-                    {
-                        poleTahy.Items.Add(vypisTahu.pridavaniTahuDoPole(vybranaFigurka, hraciPole[souradniceAktualnihoPolicka[0], souradniceAktualnihoPolicka[1]], souradniceAktualnihoPolicka, souradniceMinulehoPolicka, hraciPole, bilyNaRade, tempStavHracihoPole, stavHracihoPole, castled, enpeasantChecker, promoted, hraciPole[souradniceAktualnihoPolicka[0], souradniceAktualnihoPolicka[1]]));
-                        poleTahy.TopIndex = poleTahy.Items.Count - 1;
-                        bilyNaRade = !bilyNaRade;
-                        SebraneFiguryVypis(tempStavHracihoPole, sebranaFigurka);
-                        cislotahu++;
-                        ChessKomp.getCisloTahu(cislotahu);
-                        ChessKomp.getPosledniTah(souradniceAktualnihoPolicka);
-                        casomira.Start();
-                    }
-                    if (sachmatRemiza.maOponentPlatnePohyby(stavHracihoPole, hraciPole, bilyNaRade) && detekceSachu.jeKralSach(hraciPole, bilyNaRade, stavHracihoPole))
-                    {
-                        string vyherce = !bilyNaRade ? "BÍLÝ" : "ČERNÝ";
-                        poleTahy.Items.Add(!bilyNaRade ? "1–0" : "0–1");
-                        poleTahy.TopIndex = poleTahy.Items.Count - 1;
-                        MessageBox.Show($"Šachmat, {vyherce} vyhrál!!!!!!! [*_*]");
-                        novaHra();
-                        return;
-                    }
-                    else if (sachmatRemiza.nedostatekMaterialu(hraciPole))
-                    {
-                        poleTahy.Items.Add("½–½");
-                        poleTahy.TopIndex = poleTahy.Items.Count - 1;
-                        MessageBox.Show("No nic remíza | Nedostatek materiálu");
-                        novaHra();
-                        return;
-                    }
-                    else if (sachmatRemiza.maOponentPlatnePohyby(stavHracihoPole, hraciPole, bilyNaRade) && !detekceSachu.jeKralSach(hraciPole, bilyNaRade, stavHracihoPole))
-                    {
-                        poleTahy.Items.Add("½–½");
-                        poleTahy.TopIndex = poleTahy.Items.Count - 1;
-                        MessageBox.Show("No nic remíza");
-                        novaHra();
-                        return;
-                    }
-
-                    await Task.Delay(10);
-
-                    if (JeZmenavHracimPoli(tempStavHracihoPole, stavHracihoPole) && hratProtiAI)
-                    {
-                        Array.Clear(EnPeasant, 0, 2);
-                        tempStavHracihoPole = (int[,])stavHracihoPole.Clone();
-                        hraciPole = ChessKomp.AI(hraciPole, stavHracihoPole, bilyNaRade);
-                        stavHracihoPole = updateStavHracihoPole(hraciPole);
-                        castlingDetect(ChessKomp.vratitFigurku(), ChessKomp.vratitAktualniPole());
-
-                        Button tempBtn = new Button()
-                        {
-                            Tag = "Q"
-                        };
-                        poleTahy.Items.Add(vypisTahu.pridavaniTahuDoPole(ChessKomp.vratitFigurku(), ChessKomp.vratitBtn(), ChessKomp.vratitAktualniPole(), ChessKomp.vratitMinulePole(), hraciPole, bilyNaRade, tempStavHracihoPole, stavHracihoPole, false, false, ChessKomp.vratitPovysenibool(), tempBtn));
-                        poleTahy.TopIndex = poleTahy.Items.Count - 1;
-                        EnPeasant = ChessKomp.vratitEnpeasant();
-                        if (EnPeasant[0] > 0)
-                        {
-                            EnPeasant[0] += (bilyNaRade ? 1 : -1);
-                        }
-                        bilyNaRade = !bilyNaRade;
-                        cislotahu++;
-                        ChessKomp.getCisloTahu(cislotahu);
-                        ChessKomp.getPosledniTah(ChessKomp.vratitAktualniPole());
-
-                        SebraneFiguryVypis(tempStavHracihoPole, ChessKomp.vratitSebranaFigurka());
-
-                        if (sachmatRemiza.maOponentPlatnePohyby(stavHracihoPole, hraciPole, bilyNaRade) && detekceSachu.jeKralSach(hraciPole, bilyNaRade, stavHracihoPole))
-                        {
-                            string vyherce = !bilyNaRade ? "BÍLÝ" : "ČERNÝ";
-                            poleTahy.Items.Add(!bilyNaRade ? "1–0" : "0–1");
-                            poleTahy.TopIndex = poleTahy.Items.Count - 1;
-                            MessageBox.Show($"Šachmat, {vyherce} vyhrál!!!!!!! [*_*]");
-                            novaHra();
-                            return;
-                        }
-                        else if (sachmatRemiza.nedostatekMaterialu(hraciPole))
-                        {
-                            poleTahy.Items.Add("½–½");
-                            poleTahy.TopIndex = poleTahy.Items.Count - 1;
-                            MessageBox.Show("No nic remíza | Nedostatek materiálu");
-                            novaHra();
-                            return;
-                        }
-                        else if (sachmatRemiza.maOponentPlatnePohyby(stavHracihoPole, hraciPole, bilyNaRade) && !detekceSachu.jeKralSach(hraciPole, bilyNaRade, stavHracihoPole))
-                        {
-                            poleTahy.Items.Add("½–½");
-                            poleTahy.TopIndex = poleTahy.Items.Count - 1;
-                            MessageBox.Show("No nic remíza");
-                            novaHra();
-                            return;
-                        }
-                    }
-                }
-                enpeasantChecker = false;
-                castled = false;
-                vybranaFigurka = null;
-                promoted = false;
-                resetovaniBarevPolicek();
+                prohlednoutTah(vypisTahu.vratitListPozici().Count - 1);
+                zrusitVyber();
+                casomira.Start();
+                hratSam();
             }
         }
 
-
-
-
-        private void novaHra()
+        private void nastavHraniSam(bool hrajeSam)
         {
-            cislotahu = 0;
-            this.Text = "Šachys";
-            casomira.Reset();
-            ChessKomp.endGameReset();
-            cernySebran.Columns.Clear();
-            bilySebran.Columns.Clear();
-            poleTahy.Items.Clear();
-            vypisTahu.vymazPriKonci();
-            cernyCapturedString.Clear();
-            bilyCapturedString.Clear();
-            KingBMove = false;
-            KingWMove = false;
-            Array.Clear(EnPeasant, 0, 2);
-            Array.Clear(RookMoves, 0, 4);
-            kresleniFigurek(PostaveniFigurek, hraciPole);
-            bilyNaRade = true;
-            resetovaniBarevPolicek();
-            enpeasantChecker = false;
-            castled = false;
-            vybranaFigurka = null;
-            promoted = false;
-            resetCaptueGrid();
+            pocitacHrajeSam = hrajeSam;
+            HratSam.Text = hrajeSam ? "Zastavit počítač" : "Nechat hrát počítač";
+            HratSam.BackColor = hrajeSam ? Barvy.PoleLiche : Barvy.PanelSvetly;
         }
 
-        private void resetCaptueGrid()
+        private async void hratSam()
         {
-            cernySebran.Columns.Clear();
-            cernySebran.RowCount = 1;
-            cernySebran.BackgroundColor = Color.Black;
-            cernySebran.GridColor = this.BackColor;
-            cernySebran.ScrollBars = ScrollBars.None;
-
-            bilySebran.Columns.Clear();
-            bilySebran.RowCount = 1;
-            bilySebran.BackgroundColor = Color.Black;
-            bilySebran.GridColor = this.BackColor;
-            bilySebran.ScrollBars = ScrollBars.None;
-        }
-
-        private void SebraneFiguryVypis(int[,] tempStavHracihoPole, string sebranaFigurka)
-        {
-            if (vypisTahu.bylaFigurkaSebrana(stavHracihoPole, tempStavHracihoPole))
+            while (pocitacHrajeSam)
             {
-                if (bilyNaRade)
-                {
-                    DataGridViewImageColumn imageColumn = new DataGridViewImageColumn();
-                    imageColumn.ImageLayout = DataGridViewImageCellLayout.Zoom;
-                    imageColumn.Width = 100;
-                    imageColumn.Image = figurka.rozpoznavaniFigurek(sebranaFigurka);
-                    cernySebran.Columns.Add(imageColumn);
-                    cernyCapturedString.Add(sebranaFigurka);
-                }
-                else
-                {
-                    DataGridViewImageColumn imageColumn = new DataGridViewImageColumn();
-                    imageColumn.ImageLayout = DataGridViewImageCellLayout.Zoom;
-                    imageColumn.Width = 100;
-                    imageColumn.Image = figurka.rozpoznavaniFigurek(sebranaFigurka);
-                    bilySebran.Columns.Add(imageColumn);
-                    bilyCapturedString.Add(sebranaFigurka);
-                }
+                await tahPocitace();
             }
         }
 
-
-
-        private void platneTahyHandle(Button vybranaFigurkaButton)
+        private void poleTahyIndex(object sender, MouseEventArgs e)
         {
+            prohlednoutTah(poleTahy.tahNaPozici(e.Location));
+        }
 
-            if (spravnaFigurkaPovyseniCapture())
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            switch (keyData)
             {
-                povyseni.ShowDialog();
-                Array.Clear(EnPeasant, 0, 2);
-                promoted = true;
+                case Keys.Left:
+                    prohlednoutTah(poleTahy.vratitVybranyTah() - 1);
+                    return true;
+                case Keys.Right:
+                    prohlednoutTah(poleTahy.vratitVybranyTah() + 1);
+                    return true;
+                case Keys.Escape:
+                    zrusitVyber();
+                    return true;
+                default:
+                    return base.ProcessCmdKey(ref msg, keyData);
+            }
+        }
+
+        private void prohlednoutTah(int tah)
+        {
+            if (tah < 0 || tah >= vypisTahu.vratitListPozici().Count || pocitacPremysli)
+            {
+                return;
+            }
+            zrusitVyber();
+            poleTahy.vyberTah(tah);
+            zobrazitPozici(tah);
+        }
+
+        private void zobrazitPozici(int tah)
+        {
+            List<string> historie = vypisTahu.vratitListPozici();
+            string predTahem = tah > 0 ? historie[tah - 1] : PostaveniFigurek;
+            sachovnice.kresleniFigurek(vypisTahu.zmenaStringNaPole(predTahem), vypisTahu.zmenaStringNaPole(historie[tah]));
+            sachovnice.Enabled = tah == historie.Count - 1;
+            aktualizovatStav();
+        }
+
+        private void aktualizovatStav()
+        {
+            if (!sachovnice.Enabled)
+            {
+                stavHry.Text = "Prohlížíte starší tah";
+            }
+            else if (pocitacPremysli)
+            {
+                stavHry.Text = "Počítač přemýšlí…";
             }
             else
             {
-                List<int> legalniTahy = detekceSachu.tahyProtiSachuMatu(stavHracihoPole, hraciPole, bilyNaRade, vybranaFigurkaButton);
-
-                for (int x = 0; x < legalniTahy.Count; x += 2)
-                {
-                    if (souradniceAktualnihoPolicka[0] == legalniTahy[x] && souradniceAktualnihoPolicka[1] == legalniTahy[x + 1])
-                    {
-                        Array.Clear(EnPeasant, 0, 2);
-                        hraciPole = realizacePohybu.polozeniFigurek(vybranaFigurka, souradniceMinulehoPolicka, souradniceAktualnihoPolicka, hraciPole);
-                        castlingDetect(vybranaFigurka, souradniceAktualnihoPolicka);
-                        enPeasantDetekce(souradniceAktualnihoPolicka, souradniceMinulehoPolicka, vybranaFigurka);
-                        break;
-                    }
-                }
+                stavHry.Text = bilyNaRade ? "Na tahu je bílý" : "Na tahu je černý";
             }
         }
 
-        bool spravnaFigurkaNaEnPeasant()
+        private void pole_MouseDown(object sender, MouseEventArgs e)
         {
-            return (souradniceMinulehoPolicka[0] == EnPeasant[0] - 1 && (souradniceMinulehoPolicka[1] == EnPeasant[1] - 1 || souradniceMinulehoPolicka[1] == EnPeasant[1] + 1) && vybranaFigurka == "p") ||
-                   (souradniceMinulehoPolicka[0] == EnPeasant[0] + 1 && (souradniceMinulehoPolicka[1] == EnPeasant[1] - 1 || souradniceMinulehoPolicka[1] == EnPeasant[1] + 1) && vybranaFigurka == "P");
-        }
-
-
-        bool spravnaFigurkaNaPovyseni()
-        {
-            return (vybranaFigurka == "P" && souradniceAktualnihoPolicka[0] == 0 && souradniceMinulehoPolicka[0] == souradniceAktualnihoPolicka[0] + 1) ||
-                    (vybranaFigurka == "p" && souradniceAktualnihoPolicka[0] == 7 && souradniceMinulehoPolicka[0] == souradniceAktualnihoPolicka[0] - 1);
-        }
-        bool spravnaFigurkaPovyseniCapture()
-        {
-            return spravnaFigurkaNaPovyseni() && souradniceAktualnihoPolicka[1] != souradniceMinulehoPolicka[1]
-                && hraciPole[souradniceAktualnihoPolicka[0], souradniceAktualnihoPolicka[1]].Tag != null &&
-                (souradniceAktualnihoPolicka[1] == souradniceMinulehoPolicka[1] - 1 || souradniceAktualnihoPolicka[1] == souradniceMinulehoPolicka[1] + 1);
-        }
-
-        private void pesakSpecialPohyb(Button button)
-        {
-            if (spravnaFigurkaNaPovyseni() && button.BackgroundImage == null && souradniceAktualnihoPolicka[1] == souradniceMinulehoPolicka[1])
+            if (pocitacPremysli)
             {
-                povyseni.ShowDialog();
-                promoted = true;
-                Array.Clear(EnPeasant, 0, 2);
+                return;
             }
-            if (souradniceAktualnihoPolicka[0] == EnPeasant[0] && souradniceAktualnihoPolicka[1] == EnPeasant[1])
+            if (e.Button != MouseButtons.Left)
             {
-                if (spravnaFigurkaNaEnPeasant() && detekceSachu.testTahuProtiSachuMatuEnPeasant(stavHracihoPole, hraciPole, bilyNaRade, vybranaFigurkaBtn, souradniceAktualnihoPolicka, (int[])EnPeasant.Clone()))
-                {
-                    if (Char.IsUpper(vybranaFigurka[0]))
-                    {
-                        EnPeasant[0] += 1;
-                    }
-                    else
-                    {
-                        EnPeasant[0] -= 1;
-                    }
-                    hraciPole = realizacePohybu.enPeasantCapture(vybranaFigurka, hraciPole[EnPeasant[0], EnPeasant[1]].Tag.ToString(), souradniceMinulehoPolicka, souradniceAktualnihoPolicka, EnPeasant, hraciPole, bilyNaRade);
-                    enpeasantChecker = true;
-                    Array.Clear(EnPeasant, 0, 2);
-                }
+                zrusitVyber();
+                return;
             }
-        }
 
-
-
-        private void enPeasantDetekce(int[] aktualni, int[] minuly, string figurka)
-        {
-            if (figurka.ToLower() == "p" && Math.Abs(aktualni[0] - minuly[0]) == 2)
+            int pole = sachovnice.poleNaPozici(e.Location);
+            if (vybranePole != -1 && zahratTah(vybranePole, pole))
             {
-                Array.Clear(EnPeasant, 0, 2);
-                EnPeasant[0] = aktualni[0];
-                EnPeasant[1] = aktualni[1];
-                if (Char.IsUpper(vybranaFigurka[0]))
-                {
-                    EnPeasant[0] += 1;
-                }
-                else
-                {
-                    EnPeasant[0] -= 1;
-                }
+                dokoncitTah();
+                return;
             }
-        }
-
-        private void castlingDetect(string kodfigurka, int[] pole)
-        {
-            if (kodfigurka.ToLower() == "k" || kodfigurka.ToLower() == "r")
+            if (!jeNaRade(figurky[pole]))
             {
-                if (kodfigurka.ToLower() == "k")
-                {
-                    if (!Char.IsUpper(kodfigurka[0]))
-                    {
-                        KingBMove = true;
-                    }
-                    else
-                    {
-                        KingWMove = true;
-                    }
-                }
-                else
-                {
-                    if (!Char.IsUpper(kodfigurka[0]))
-                    {
-                        if (pole[0] == 0 && pole[1] == 0)
-                        {
-                            RookMoves[0] = "N";
-                        }
-                        else if (pole[0] == 0 && pole[1] == 7)
-                        {
-                            RookMoves[1] = "N";
-                        }
-                    }
-                    else
-                    {
-                        if (pole[0] == 7 && pole[1] == 0)
-                        {
-                            RookMoves[2] = "N";
-                        }
-                        else if (pole[0] == 7 && pole[1] == 7)
-                        {
-                            RookMoves[3] = "N";
-                        }
-                    }
-                }
+                zrusitVyber();
+                return;
             }
+
+            zrusitPoPusteni = pole == vybranePole;
+            vybranePole = pole;
+            mozneTahy();
+            sachovnice.zacitTazeni(pole);
         }
 
-
-        private bool castelingSpravneFigurky(Button button)
+        private void pole_MouseMove(object sender, MouseEventArgs e)
         {
-            return (vybranaFigurka == "k" && button.Tag.ToString() == "r") || (vybranaFigurka == "K" && button.Tag.ToString() == "R") ||
-                    (vybranaFigurka == "r" && button.Tag.ToString() == "k") || (vybranaFigurka == "R" && button.Tag.ToString() == "k");
+            int pole = sachovnice.poleNaPozici(e.Location);
+            bool lzeVybrat = !pocitacPremysli && pole != -1 && jeNaRade(figurky[pole]);
+            sachovnice.Cursor = lzeVybrat ? Cursors.Hand : Cursors.Default;
         }
 
-        private bool castelingTrue(Button button)
+        private void pole_MouseUp(object sender, MouseEventArgs e)
         {
-            return ((vybranaFigurka.ToLower() == "k" && button.Tag.ToString().ToLower() == "r") || (vybranaFigurka.ToLower() == "r" && button.Tag.ToString().ToLower() == "k"));
-        }
-
-        private bool JeZmenavHracimPoli(int[,] stavHracihoPole, int[,] tempStavHracihoPole)
-        {
-            for (int y = 0; y < 8; y++)
+            if (e.Button != MouseButtons.Left || !sachovnice.ukoncitTazeni() || vybranePole == -1)
             {
-                for (int x = 0; x < 8; x++)
+                return;
+            }
+
+            int pole = sachovnice.poleNaPozici(e.Location);
+            if (pole == vybranePole)
+            {
+                if (zrusitPoPusteni)
                 {
-                    if (stavHracihoPole[y, x] != tempStavHracihoPole[y, x])
+                    zrusitVyber();
+                }
+            }
+            else if (pole != -1 && zahratTah(vybranePole, pole))
+            {
+                dokoncitTah();
+            }
+        }
+
+        private async void dokoncitTah()
+        {
+            casomira.Start();
+            if (konecHry() || !hratProtiAI)
+            {
+                return;
+            }
+
+            await tahPocitace();
+            hratSam();
+        }
+
+        private async Task tahPocitace()
+        {
+            nastavPremysleni(true);
+            Task nejkratsiCekani = Task.Delay(pocitacHrajeSam ? 200 : 0);
+            TAH tah = await Task.Run(() => ChessKomp.AI(figurky, bilyNaRade, stav, odehranePozice, posledniTahy));
+            await nejkratsiCekani;
+            nastavPremysleni(false);
+
+            provedTah(tah, bilyNaRade ? 'Q' : 'q');
+            konecHry();
+        }
+
+        private void nastavPremysleni(bool premysli)
+        {
+            pocitacPremysli = premysli;
+            Nacist.Enabled = !premysli;
+            Ulozit.Enabled = !premysli;
+            aktualizovatStav();
+        }
+
+        private void zrusitVyber()
+        {
+            vybranePole = -1;
+            sachovnice.ukoncitTazeni();
+            sachovnice.vyberPole(-1, []);
+        }
+
+        private bool jeNaRade(char figurka)
+        {
+            return bilyNaRade ? TahFigurka.jeBila(figurka) : TahFigurka.jeCerna(figurka);
+        }
+
+        private void mozneTahy()
+        {
+            List<int> cile = new List<int>();
+            foreach (TAH tah in detekceSachu.tahyProtiSachuMatu(figurky, bilyNaRade, stav))
+            {
+                if (tah.Odkud == vybranePole)
+                {
+                    cile.Add(tah.Kam);
+                    if (realizacePohybu.jeCasteling(figurky[tah.Odkud], tah))
                     {
-                        return true;
+                        cile.Add(tah.Kam > tah.Odkud ? tah.Odkud + 2 : tah.Odkud - 2);
                     }
                 }
             }
-            return false;
+            sachovnice.vyberPole(vybranePole, cile);
         }
 
-        private int[,] updateStavHracihoPole(Button[,] hraciPole)
+        private bool zahratTah(int odkud, int kam)
         {
-            int[,] newStavHracihoPole = new int[8, 8];
-            for (int y = 0; y < 8; y++)
+            if (char.ToLower(figurky[odkud]) == 'r' && char.ToLower(figurky[kam]) == 'k')
             {
-                for (int x = 0; x < 8; x++)
+                (odkud, kam) = (kam, odkud);
+            }
+            else if (char.ToLower(figurky[odkud]) == 'k' && Math.Abs(odkud - kam) == 2)
+            {
+                kam = kam > odkud ? odkud + 3 : odkud - 4;
+            }
+
+            if (!detekceSachu.tahyProtiSachuMatu(figurky, bilyNaRade, stav).Any(tah => tah.Odkud == odkud && tah.Kam == kam))
+            {
+                return false;
+            }
+
+            zrusitVyber();
+            char povysenaFigurka = TahFigurka.Prazdne;
+            if (realizacePohybu.jePovyseni(figurky[odkud], kam))
+            {
+                using Povyseni povyseni = new Povyseni(bilyNaRade);
+                povyseni.ShowDialog(this);
+                povysenaFigurka = povyseni.vratitFigurku();
+            }
+            provedTah(new TAH(odkud, kam), povysenaFigurka);
+            return true;
+        }
+
+        private void provedTah(TAH tah, char povysenaFigurka)
+        {
+            char figurka = figurky[tah.Odkud];
+            bool castled = realizacePohybu.jeCasteling(figurka, tah);
+            bool enPeasant = realizacePohybu.jeEnPeasant(figurka, tah, stav.EnPeasant);
+            bool povyseni = realizacePohybu.jePovyseni(figurka, tah.Kam);
+
+            char[] poTahu = (char[])figurky.Clone();
+            char sebranaFigurka = realizacePohybu.tahni(poTahu, tah, ref stav, povysenaFigurka);
+
+            poleTahy.pridejTah(vypisTahu.pridavaniTahuDoPole(figurky, poTahu, tah, castled, enPeasant, povyseni));
+            sachovnice.kresleniFigurek(figurky, poTahu);
+
+            if (sebranaFigurka != TahFigurka.Prazdne)
+            {
+                (bilyNaRade ? bilySebran : cernySebran).pridejFigurku(sebranaFigurka);
+            }
+
+            figurky = poTahu;
+            posledniTahy.Add(tah.Kam);
+            bilyNaRade = !bilyNaRade;
+            if (stav.TahyBezSebrani == 0)
+            {
+                odehranePozice.Clear();
+            }
+            odehranePozice.Add(stav.Klic);
+            aktualizovatStav();
+        }
+
+        private bool konecHry()
+        {
+            string vysledek = "½–½";
+            string zprava;
+            if (detekceSachu.tahyProtiSachuMatu(figurky, bilyNaRade, stav).Count == 0)
+            {
+                zprava = "No nic remíza";
+                if (detekceSachu.jeKralSach(figurky, bilyNaRade))
                 {
-                    if (hraciPole[y, x].BackgroundImage != null)
-                    {
-                        newStavHracihoPole[y, x] = 1;
-                    }
-                    else
-                    {
-                        newStavHracihoPole[y, x] = 0;
-                    }
+                    string vyherce = !bilyNaRade ? "BÍLÝ" : "ČERNÝ";
+                    vysledek = !bilyNaRade ? "1–0" : "0–1";
+                    zprava = $"Šachmat, {vyherce} vyhrál!!!!!!! [*_*]";
                 }
             }
-            return newStavHracihoPole;
-        }
-
-        private void mozneTahy(Button vybranaFigurkaButton)
-        {
-            List<int> temp = detekceSachu.tahyProtiSachuMatu(stavHracihoPole, hraciPole, bilyNaRade, vybranaFigurkaButton);
-            for (int i = 0; i < temp.Count; i += 2)
+            else if (SachmatRemiza.nedostatekMaterialu(figurky))
             {
-                if (temp[i] < 8 && temp[i] >= 0 && temp[i + 1] < 8 && temp[i + 1] >= 0)
-                {
-                    hraciPole[temp[i], temp[i + 1]].BackColor = Color.Red;
-                }
+                zprava = "No nic remíza | Nedostatek materiálu";
             }
-        }
-
-        private void resetovaniBarevPolicek()
-        {
-            foreach (var v in hraciPole)
+            else if (odehranePozice.Count(klic => klic == stav.Klic) >= 3)
             {
-                if (v.BackColor == Color.Red || v.BackColor == Color.Blue)
-                {
-                    int[] temp = realizacePohybu.hledacSouradnic(v, hraciPole);
-                    v.BackColor = ((temp[0] + temp[1]) % 2 == 0) ? barvaSuda : barvaLicha;
-                }
+                zprava = "No nic remíza | Třikrát stejná pozice";
             }
+            else if (stav.TahyBezSebrani >= ChessKomp.MaxTahuBezSebrani)
+            {
+                zprava = "No nic remíza | 50 tahů bez sebrání figurky";
+            }
+            else
+            {
+                return false;
+            }
+
+            poleTahy.pridejTah(vysledek);
+            MessageBox.Show(zprava);
+            novaHra();
+            return true;
         }
 
+        private void novaHra()
+        {
+            nastavHraniSam(false);
+            casomira.Reset();
+            cas.Text = "00:00";
+            posledniTahy.Clear();
+            cernySebran.vymazFigurky();
+            bilySebran.vymazFigurky();
+            poleTahy.vymazTahy();
+            vypisTahu.vymazPriKonci();
+            bilyNaRade = true;
+            figurky = vypisTahu.zmenaStringNaPole(PostaveniFigurek);
+            stav = new StavPartie { Casteling = 15 };
+            stav.Klic = KlicePozice.vypocetKlice(figurky, bilyNaRade, stav);
+            odehranePozice.Clear();
+            odehranePozice.Add(stav.Klic);
+            zrusitVyber();
+            sachovnice.kresleniFigurek(figurky, figurky);
+            sachovnice.Enabled = true;
+            aktualizovatStav();
+        }
 
         private void LoadXml(object sender, EventArgs e)
         {
@@ -737,72 +505,60 @@ namespace šachys
                     XDocument xmlDocument = XDocument.Load(openFileDialog.FileName);
 
                     novaHra();
-                    kresleniFigurek(xmlDocument.Root.Name.LocalName, hraciPole);
+                    figurky = vypisTahu.zmenaStringNaPole(xmlDocument.Root.Name.LocalName);
                     var pozice = xmlDocument.Descendants("Pozice").Elements("Item").Select(item => item.Value).ToList();
                     vypisTahu.sebratListPozic(pozice);
 
                     var tahy = xmlDocument.Descendants("Tahy").Elements("Item").Select(item => item.Value).ToList();
                     foreach (var v in tahy)
                     {
-                        poleTahy.Items.Add(v);
+                        poleTahy.pridejTah(v);
                     }
 
                     var bilyNaRade1 = xmlDocument.Descendants("bilyNaRade").FirstOrDefault()?.Value;
                     var kingBMove1 = xmlDocument.Descendants("KingBMove").FirstOrDefault()?.Value;
                     var kingWMove1 = xmlDocument.Descendants("KingWMove").FirstOrDefault()?.Value;
                     bilyNaRade = Convert.ToBoolean(bilyNaRade1);
-                    KingBMove = Convert.ToBoolean(kingBMove1);
-                    KingWMove = Convert.ToBoolean(kingWMove1);
 
                     var rookMoves1 = xmlDocument.Descendants("RookMoves").Elements("Item").Select(item => item.Value).ToList();
+                    stav = new StavPartie();
                     for (int i = 0; i < rookMoves1.Count; i++)
                     {
-                        if (rookMoves1[i] != "N")
+                        bool bilaVez = i >= 2;
+                        bool kralSePohnul = Convert.ToBoolean(bilaVez ? kingWMove1 : kingBMove1);
+                        if (!kralSePohnul && rookMoves1[i] != "N" && figurky[realizacePohybu.RohyVezi[i]] == (bilaVez ? 'R' : 'r') && figurky[bilaVez ? 60 : 4] == (bilaVez ? 'K' : 'k'))
                         {
-                            RookMoves[i] = null;
-                        }
-                        else
-                        {
-                            RookMoves[i] = "N";
+                            stav.Casteling |= 1 << i;
                         }
                     }
 
                     var cernyCapturedString1 = xmlDocument.Descendants("cernyCapturedString").Elements("Item").Select(item => item.Value).ToList();
                     foreach(var c in cernyCapturedString1)
                     {
-                        DataGridViewImageColumn imageColumn = new DataGridViewImageColumn();
-                        imageColumn.ImageLayout = DataGridViewImageCellLayout.Zoom;
-                        imageColumn.Width = 100;
-                        imageColumn.Image = figurka.rozpoznavaniFigurek(c);
-                        cernySebran.Columns.Add(imageColumn);
-                        cernyCapturedString.Add(c);
+                        cernySebran.pridejFigurku(c[0]);
                     }
 
                     var bilyCapturedString1 = xmlDocument.Descendants("bilyCapturedString").Elements("Item").Select(item => item.Value).ToList();
                     foreach (var c in bilyCapturedString1)
                     {
-                        DataGridViewImageColumn imageColumn = new DataGridViewImageColumn();
-                        imageColumn.ImageLayout = DataGridViewImageCellLayout.Zoom;
-                        imageColumn.Width = 100;
-                        imageColumn.Image = figurka.rozpoznavaniFigurek(c);
-                        bilySebran.Columns.Add(imageColumn);
-                        bilyCapturedString.Add(c);
+                        bilySebran.pridejFigurku(c[0]);
                     }
 
                     var Enpeasant1 = xmlDocument.Descendants("Enpeasant").Elements("Item").Select(item => item.Value).ToList();
-                    EnPeasant[0] = Convert.ToInt32(Enpeasant1[0]);
-                    EnPeasant[1] = Convert.ToInt32(Enpeasant1[1]);
+                    stav.EnPeasant = Convert.ToInt32(Enpeasant1[0]) * 8 + Convert.ToInt32(Enpeasant1[1]);
+                    stav.TahyBezSebrani = Convert.ToInt32(xmlDocument.Descendants("TahyBezSebrani").FirstOrDefault()?.Value);
+                    stav.Klic = KlicePozice.vypocetKlice(figurky, bilyNaRade, stav);
 
-                    cislotahu = Convert.ToInt32(xmlDocument.Descendants("CisloTahu").FirstOrDefault()?.Value);
-                    ChessKomp.getCisloTahu(cislotahu);
+                    var odehranePozice1 = xmlDocument.Descendants("OdehranePozice").Elements("Item").Select(item => ulong.Parse(item.Value)).ToList();
+                    odehranePozice = odehranePozice1.Count > 0 ? odehranePozice1 : new List<ulong> { stav.Klic };
 
                     var minTahy = xmlDocument.Descendants("Minuletahy").Elements("Item").Select(item => item.Value).ToList();
                     foreach(var c in minTahy)
                     {
-                        int[] tempsour = [c[0] - '0', c[1] - '0'];
-                        ChessKomp.getPosledniTah(tempsour);
+                        posledniTahy.Add((c[0] - '0') * 8 + c[1] - '0');
                     }
 
+                    zobrazitPozici(pozice.Count - 1);
                     MessageBox.Show("\n" + openFileDialog.FileName, "Soubor se úspěšně načetl");
                 }
                 catch (Exception ex)
@@ -824,29 +580,18 @@ namespace šachys
             {
                 try
                 {
-                    List<string> tahy = new List<string>();
-                    foreach (var i in poleTahy.Items)
-                    {
-                        tahy.Add(i.ToString());
-                    }
+                    List<string> tahy = poleTahy.vratitTahy();
                     List<string> pozice = vypisTahu.vratitListPozici();
                     List<string> RookMovesTemp = new List<string>();
-                    foreach (string i in RookMoves)
+                    for (int i = 0; i < 4; i++)
                     {
-                        if (i != "N")
-                        {
-                            RookMovesTemp.Add("A");
-                        }
-                        else
-                        {
-                            RookMovesTemp.Add(i);
-                        }
+                        RookMovesTemp.Add((stav.Casteling & (1 << i)) != 0 ? "A" : "N");
                     }
 
                     List<string> MinTahy = new List<string>();
-                    foreach (int[] sour in ChessKomp.vratitMinTahy())
+                    foreach (int pole in posledniTahy)
                     {
-                        MinTahy.Add(sour[0].ToString() + sour[1].ToString());
+                        MinTahy.Add($"{pole / 8}{pole % 8}");
                     }
 
                     XDocument xmlDocument = new XDocument(
@@ -854,14 +599,16 @@ namespace šachys
                             new XElement("Pozice", pozice.Select(p => new XElement("Item", p))),
                             new XElement("Tahy", tahy.Select(t => new XElement("Item", t))),
                             new XElement("bilyNaRade", [bilyNaRade]),
-                            new XElement("KingBMove", [KingBMove]),
-                            new XElement("KingWMove", [KingWMove]),
+                            new XElement("KingBMove", [(stav.Casteling & 3) == 0]),
+                            new XElement("KingWMove", [(stav.Casteling & 12) == 0]),
                             new XElement("RookMoves", RookMovesTemp.Select(t => new XElement("Item", t))),
-                            new XElement("cernyCapturedString", cernyCapturedString.Select(t => new XElement("Item", t))),
-                            new XElement("bilyCapturedString", bilyCapturedString.Select(t => new XElement("Item", t))),
-                            new XElement("Enpeasant", EnPeasant.Select(t => new XElement("Item", t))),
-                            new XElement("CisloTahu", cislotahu),
-                            new XElement("Minuletahy", MinTahy.Select(p => new XElement("Item", p)))
+                            new XElement("cernyCapturedString", cernySebran.vratitFigurky().Select(t => new XElement("Item", t))),
+                            new XElement("bilyCapturedString", bilySebran.vratitFigurky().Select(t => new XElement("Item", t))),
+                            new XElement("Enpeasant", new XElement("Item", stav.EnPeasant / 8), new XElement("Item", stav.EnPeasant % 8)),
+                            new XElement("CisloTahu", posledniTahy.Count),
+                            new XElement("Minuletahy", MinTahy.Select(p => new XElement("Item", p))),
+                            new XElement("TahyBezSebrani", stav.TahyBezSebrani),
+                            new XElement("OdehranePozice", odehranePozice.Select(p => new XElement("Item", p)))
                         )
                     );
                     xmlDocument.Save(saveFileDialog.FileName);

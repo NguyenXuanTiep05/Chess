@@ -1,244 +1,84 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Windows.Forms;
 
 namespace šachys
 {
-    internal class detekceSachu
+    internal static class detekceSachu
     {
-        TahFigurka tahFigurka = new TahFigurka();
-        realizacePohybu realizacePohybu = new realizacePohybu();
-        int[] poziceKrale;
-
-        public bool testTahuProtiSachuMatu(int[,] stavPole, Button[,] hraciPole, bool bilyNaRade, Button poziceTestovaneFigurky, int[] pozicePolozeniTestovaciFigurky)
+        public static bool jeKralSach(char[] figurky, bool bily)
         {
-            if (poziceTestovaneFigurky.Tag == null)
-            {
-                return false;
-            }
-
-            string figurka = poziceTestovaneFigurky.Tag.ToString();
-            if ((Char.IsUpper(figurka[0]) && bilyNaRade) || (!Char.IsUpper(figurka[0]) && !bilyNaRade))
-            {
-                // tah se docasne zahraje jen pres Tagy a stavPole a pak se vrati zpet
-                // (zadne kopirovani celeho pole Buttonu)
-                int[] odkud = realizacePohybu.hledacSouradnic(poziceTestovaneFigurky, hraciPole);
-                int kamY = pozicePolozeniTestovaciFigurky[0];
-                int kamX = pozicePolozeniTestovaciFigurky[1];
-
-                object puvodniCilTag = hraciPole[kamY, kamX].Tag;
-                int puvodniStavOdkud = stavPole[odkud[0], odkud[1]];
-                int puvodniStavKam = stavPole[kamY, kamX];
-
-                hraciPole[kamY, kamX].Tag = figurka;
-                hraciPole[odkud[0], odkud[1]].Tag = null;
-                stavPole[kamY, kamX] = 1;
-                stavPole[odkud[0], odkud[1]] = 0;
-
-                bool sach = jeKralSach(hraciPole, bilyNaRade, stavPole);
-
-                hraciPole[odkud[0], odkud[1]].Tag = figurka;
-                hraciPole[kamY, kamX].Tag = puvodniCilTag;
-                stavPole[odkud[0], odkud[1]] = puvodniStavOdkud;
-                stavPole[kamY, kamX] = puvodniStavKam;
-
-                return !sach;
-            }
-
-            return false;
+            int pole = Array.IndexOf(figurky, bily ? 'K' : 'k');
+            return pole != -1 && jeNapadene(figurky, pole, !bily);
         }
 
-        public bool testTahuProtiSachuMatuCastling(int[,] stavPole, Button[,] hraciPole, bool bilyNaRade, Button poziceTestovaneFigurky, int[] pozicePolozeniTestovaciFigurky, string[] RookMoves, bool KingBMove, bool KingWMove)
+        public static bool jeNapadene(char[] figurky, int pole, bool odBileho)
         {
-            if (poziceTestovaneFigurky.Tag == null)
+            char dama = odBileho ? 'Q' : 'q';
+            char vez = odBileho ? 'R' : 'r';
+            char strelec = odBileho ? 'B' : 'b';
+            char kun = odBileho ? 'N' : 'n';
+            char kral = odBileho ? 'K' : 'k';
+            char pesec = odBileho ? 'P' : 'p';
+
+            for (int smer = 0; smer < 8; smer++)
             {
-                return false;
+                foreach (int odkud in TahFigurka.Paprsky[pole * 8 + smer])
+                {
+                    char figurka = figurky[odkud];
+                    if (figurka == TahFigurka.Prazdne)
+                    {
+                        continue;
+                    }
+                    if (figurka == dama || figurka == (smer < 4 ? vez : strelec))
+                    {
+                        return true;
+                    }
+                    break;
+                }
             }
 
-            if ((Char.IsUpper(poziceTestovaneFigurky.Tag.ToString()[0]) && bilyNaRade) || (!Char.IsUpper(poziceTestovaneFigurky.Tag.ToString()[0]) && !bilyNaRade))
+            foreach (int odkud in TahFigurka.TahyKone[pole])
             {
-                Button[,] temphraciPole = new Button[8, 8];
-                for (int y = 0; y < hraciPole.GetLength(0); y++)
-                {
-                    for (int x = 0; x < hraciPole.GetLength(1); x++)
-                    {
-                        temphraciPole[y, x] = new Button();
-                        temphraciPole[y, x].Tag = hraciPole[y, x].Tag;
-                        temphraciPole[y, x].BackgroundImage = hraciPole[y, x].BackgroundImage;
-                    }
-                }
-
-                int[,] tempStavPole = (int[,])stavPole.Clone();
-
-                temphraciPole = realizacePohybu.castlingMoveHandle(realizacePohybu.hledacSouradnic(poziceTestovaneFigurky, hraciPole), pozicePolozeniTestovaciFigurky, poziceTestovaneFigurky.Tag.ToString(), hraciPole[pozicePolozeniTestovaciFigurky[0], pozicePolozeniTestovaciFigurky[1]].Tag.ToString(), temphraciPole, RookMoves, KingBMove, KingWMove);
-
-                tempStavPole = updateStavHracihoPole(temphraciPole);
-
-                if (!jeKralSach(temphraciPole, bilyNaRade, tempStavPole))
+                if (figurky[odkud] == kun)
                 {
                     return true;
                 }
             }
 
-            return false;
-        }
-
-        public bool testTahuProtiSachuMatuEnPeasant(int[,] stavPole, Button[,] hraciPole, bool bilyNaRade, Button poziceTestovaneFigurky, int[] pozicePolozeniTestovaciFigurky, int[] pole3)
-        {
-            if (poziceTestovaneFigurky.Tag == null)
+            foreach (int odkud in TahFigurka.TahyKrale[pole])
             {
-                return false;
-            }
-
-            if ((Char.IsUpper(poziceTestovaneFigurky.Tag.ToString()[0]) && bilyNaRade) || (!Char.IsUpper(poziceTestovaneFigurky.Tag.ToString()[0]) && !bilyNaRade))
-            {
-                Button[,] temphraciPole = new Button[8, 8];
-                for (int y = 0; y < hraciPole.GetLength(0); y++)
-                {
-                    for (int x = 0; x < hraciPole.GetLength(1); x++)
-                    {
-                        temphraciPole[y, x] = new Button();
-                        temphraciPole[y, x].Tag = hraciPole[y, x].Tag;
-                        temphraciPole[y, x].BackgroundImage = hraciPole[y, x].BackgroundImage;
-                    }
-                }
-
-                int[] tempPole3 = (int[])pole3.Clone();
-
-                int[,] tempStavPole = (int[,])stavPole.Clone();
-
-                if (Char.IsUpper(poziceTestovaneFigurky.Tag.ToString()[0]))
-                {
-                    tempPole3[0] += 1;
-                }
-                else
-                {
-                    tempPole3[0] -= 1;
-                }
-
-
-                temphraciPole = realizacePohybu.enPeasantCapture(poziceTestovaneFigurky.Tag.ToString(), temphraciPole[tempPole3[0], tempPole3[1]].Tag?.ToString(), realizacePohybu.hledacSouradnic(poziceTestovaneFigurky, hraciPole), pole3, tempPole3, temphraciPole, bilyNaRade);
-
-                tempStavPole = updateStavHracihoPole(temphraciPole);
-
-                if (!jeKralSach(temphraciPole, bilyNaRade, tempStavPole))
+                if (figurky[odkud] == kral)
                 {
                     return true;
                 }
             }
 
-            return false;
+            int radekPesce = pole / 8 + (odBileho ? 1 : -1);
+            if (radekPesce < 0 || radekPesce > 7)
+            {
+                return false;
+            }
+            int sloupec = pole % 8;
+            return (sloupec > 0 && figurky[radekPesce * 8 + sloupec - 1] == pesec)
+                || (sloupec < 7 && figurky[radekPesce * 8 + sloupec + 1] == pesec);
         }
 
-        public List<int> tahyProtiSachuMatu(int[,] stavPole, Button[,] hraciPole, bool bilyNaRade, Button vybranaFigurka)
+        public static List<TAH> tahyProtiSachuMatu(char[] figurky, bool bilyNaRade, StavPartie stav)
         {
-            List<int> tahyProtiSM = new List<int>();
-
-            if (vybranaFigurka.Tag != null)
+            TAH[] tahy = new TAH[256];
+            int pocet = TahFigurka.vypocetTahu(figurky, bilyNaRade, stav, false, tahy);
+            List<TAH> legalniTahy = new List<TAH>();
+            for (int i = 0; i < pocet; i++)
             {
-                List<int> temp = tahFigurka.vypocetTahu(realizacePohybu.hledacSouradnic(vybranaFigurka, hraciPole), vybranaFigurka.Tag.ToString(), stavPole, hraciPole);
-                for (int i = 0; i < temp.Count; i += 2)
+                char[] poTahu = (char[])figurky.Clone();
+                StavPartie stavPoTahu = stav;
+                realizacePohybu.tahni(poTahu, tahy[i], ref stavPoTahu, bilyNaRade ? 'Q' : 'q');
+                if (!jeKralSach(poTahu, bilyNaRade))
                 {
-                    int[] temp2 = { temp[i], temp[i + 1] };
-                    if (testTahuProtiSachuMatu(stavPole, hraciPole, bilyNaRade, vybranaFigurka, temp2))
-                    {
-                        tahyProtiSM.Add(temp[i]);
-                        tahyProtiSM.Add(temp[i + 1]);
-                    }
+                    legalniTahy.Add(tahy[i]);
                 }
             }
-            return tahyProtiSM;
-        }
-
-        public List<int> hledaniPoziceFigurekSach(Button[,] hraciPole, int[,] stavPole, bool bilyNaRade)
-        {
-            poziceKrale = hledacPoziceKrale(hraciPole, bilyNaRade);
-            List<int> poziceFigurekSachTemp = new List<int>();
-            for (int y = 0; y < 8; y++)
-            {
-                for (int x = 0; x < 8; x++)
-                {
-                    Button t = hraciPole[y, x];
-                    if (t.Tag != null)
-                    {
-                        List<int> temp = tahFigurka.vypocetTahu(new int[] { y, x }, t.Tag.ToString(), stavPole, hraciPole);
-                        for (int i = 0; i < temp.Count; i += 2)
-                        {
-                            if (temp[i] == poziceKrale[0] && temp[i + 1] == poziceKrale[1])
-                            {
-                                poziceFigurekSachTemp.Add(y);
-                                poziceFigurekSachTemp.Add(x);
-                            }
-                        }
-                    }
-                }
-            }
-            return poziceFigurekSachTemp;
-        }
-
-        public int[] hledacPoziceKrale(Button[,] hraciPole, bool bilyNaRade)
-        {
-            string hledanyKral = bilyNaRade ? "K" : "k";
-            for (int y = 0; y < 8; y++)
-            {
-                for (int x = 0; x < 8; x++)
-                {
-                    object tag = hraciPole[y, x].Tag;
-                    if (tag != null && tag.ToString() == hledanyKral)
-                    {
-                        return new int[] { y, x };
-                    }
-                }
-            }
-            return null;
-        }
-
-        public bool jeKralSach(Button[,] hraciPole, bool bilyNaRade, int[,] stavPole)
-        {
-            poziceKrale = hledacPoziceKrale(hraciPole, bilyNaRade);
-            if (poziceKrale == null) { return false; }
-            for (int y = 0; y < 8; y++)
-            {
-                for (int x = 0; x < 8; x++)
-                {
-                    Button t = hraciPole[y, x];
-                    if (t.Tag == null) continue;
-
-                    string figurka = t.Tag.ToString();
-                    // sach muze dat jen souperova figurka
-                    if (Char.IsUpper(figurka[0]) == bilyNaRade) continue;
-
-                    List<int> temp = tahFigurka.vypocetTahu(new int[] { y, x }, figurka, stavPole, hraciPole);
-                    for (int i = 0; i < temp.Count; i += 2)
-                    {
-                        if (temp[i] == poziceKrale[0] && temp[i + 1] == poziceKrale[1])
-                        {
-                            return true;
-                        }
-                    }
-                }
-            }
-            return false;
-        }
-
-        private int[,] updateStavHracihoPole(Button[,] hraciPole)
-        {
-            int[,] newStavHracihoPole = new int[8, 8];
-            for (int y = 0; y < 8; y++)
-            {
-                for (int x = 0; x < 8; x++)
-                {
-                    if (hraciPole[y, x].BackgroundImage != null)
-                    {
-                        newStavHracihoPole[y, x] = 1;
-                    }
-                    else
-                    {
-                        newStavHracihoPole[y, x] = 0;
-                    }
-                }
-            }
-            return newStavHracihoPole;
+            return legalniTahy;
         }
     }
 }

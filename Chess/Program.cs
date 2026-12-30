@@ -13,6 +13,7 @@ namespace šachys
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            Application.SetColorMode(SystemColorMode.Dark);
             Application.Run(new Form1());
         }
     }

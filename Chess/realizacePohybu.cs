@@ -1,144 +1,131 @@
 ﻿using System;
-using System.Windows.Forms;
 
 namespace šachys
 {
-    internal class realizacePohybu
+    internal static class realizacePohybu
     {
-        TridaFigurky TridaFigurky = new TridaFigurky();
-        public int[] hledacSouradnic(Button kordButton, Button[,] hraciPole)
-        {
-            int[] kords = new int[2];
-            for (int y = 0; y < 8; y++)
-            {
-                for (int x = 0; x < 8; x++)
-                {
-                    if (hraciPole[y,x] == kordButton) 
-                    {
-                        kords = [y, x];
-                    }
-                }
-            }
-            return kords;
-        }
+        public static readonly int[] RohyVezi = [0, 7, 56, 63];
 
-        private bool volnoCasteling(int[] pole, int[] pole2, Button[,] hraciPole)
+        public static char tahni(char[] figurky, TAH tah, ref StavPartie stav, char povysenaFigurka)
         {
-            if (pole[1] < pole2[1])
+            char figurka = figurky[tah.Odkud];
+            bool bily = TahFigurka.jeBila(figurka);
+            char sebranaFigurka = TahFigurka.Prazdne;
+
+            if (jeCasteling(figurka, tah))
             {
-                for (int i = pole[1] + 1; i < pole2[1]; i++)
-                {
-                    if (hraciPole[pole[0], i].BackgroundImage != null)
-                    {
-                        return false;
-                    }
-                }
+                int smer = tah.Kam > tah.Odkud ? 1 : -1;
+                char vez = figurky[tah.Kam];
+                odeberFigurku(figurky, tah.Odkud, ref stav);
+                odeberFigurku(figurky, tah.Kam, ref stav);
+                polozFigurku(figurky, tah.Odkud + 2 * smer, figurka, ref stav);
+                polozFigurku(figurky, tah.Odkud + smer, vez, ref stav);
             }
             else
             {
-                for (int i = pole[1] - 1; i > pole2[1]; i--)
+                int poleSebrane = jeEnPeasant(figurka, tah, stav.EnPeasant) ? poleSebranehoPesce(tah) : tah.Kam;
+                sebranaFigurka = figurky[poleSebrane];
+                if (sebranaFigurka != TahFigurka.Prazdne)
                 {
-                    if (hraciPole[pole[0], i].BackgroundImage != null)
-                    {
-                        return false;
-                    }
+                    odeberFigurku(figurky, poleSebrane, ref stav);
+                }
+                odeberFigurku(figurky, tah.Odkud, ref stav);
+                polozFigurku(figurky, tah.Kam, jePovyseni(figurka, tah.Kam) ? povysenaFigurka : figurka, ref stav);
+            }
+
+            bool pesec = figurka == 'P' || figurka == 'p';
+            stav.TahyBezSebrani = pesec || sebranaFigurka != TahFigurka.Prazdne ? 0 : stav.TahyBezSebrani + 1;
+
+            stav.Klic ^= KlicePozice.Casteling[stav.Casteling] ^ KlicePozice.EnPeasant[stav.EnPeasant] ^ KlicePozice.Cerny;
+            stav.Casteling &= zbyleCasteling(tah.Odkud) & zbyleCasteling(tah.Kam);
+            stav.EnPeasant = pesec && Math.Abs(tah.Odkud - tah.Kam) == 16 && jeVedlePesec(figurky, tah.Kam, bily ? 'p' : 'P') ? (tah.Odkud + tah.Kam) / 2 : 0;
+            stav.Klic ^= KlicePozice.Casteling[stav.Casteling] ^ KlicePozice.EnPeasant[stav.EnPeasant];
+            return sebranaFigurka;
+        }
+
+        public static void vratTah(char[] figurky, TAH tah, char figurka, char sebranaFigurka, int enPeasantPredTahem)
+        {
+            if (jeCasteling(figurka, tah))
+            {
+                int smer = tah.Kam > tah.Odkud ? 1 : -1;
+                figurky[tah.Kam] = figurky[tah.Odkud + smer];
+                figurky[tah.Odkud + smer] = TahFigurka.Prazdne;
+                figurky[tah.Odkud + 2 * smer] = TahFigurka.Prazdne;
+                figurky[tah.Odkud] = figurka;
+                return;
+            }
+
+            figurky[tah.Kam] = TahFigurka.Prazdne;
+            figurky[tah.Odkud] = figurka;
+            figurky[jeEnPeasant(figurka, tah, enPeasantPredTahem) ? poleSebranehoPesce(tah) : tah.Kam] = sebranaFigurka;
+        }
+
+        public static bool jeCasteling(char figurka, TAH tah)
+        {
+            return (figurka == 'K' || figurka == 'k') && (Math.Abs(tah.Odkud - tah.Kam) is 3 or 4);
+        }
+
+        public static bool jeEnPeasant(char figurka, TAH tah, int enPeasant)
+        {
+            return enPeasant != 0 && tah.Kam == enPeasant && (figurka == 'P' || figurka == 'p');
+        }
+
+        public static bool jePovyseni(char figurka, int kam)
+        {
+            return (figurka == 'P' && kam < 8) || (figurka == 'p' && kam > 55);
+        }
+
+        public static bool muzeCasteling(char[] figurky, int poleKrale, int poleVeze)
+        {
+            bool bily = TahFigurka.jeBila(figurky[poleKrale]);
+            int smer = poleVeze > poleKrale ? 1 : -1;
+            for (int pole = poleKrale + smer; pole != poleVeze; pole += smer)
+            {
+                if (figurky[pole] != TahFigurka.Prazdne)
+                {
+                    return false;
                 }
             }
-            return true;
+
+            return !detekceSachu.jeNapadene(figurky, poleKrale, !bily)
+                && !detekceSachu.jeNapadene(figurky, poleKrale + smer, !bily)
+                && !detekceSachu.jeNapadene(figurky, poleKrale + 2 * smer, !bily);
         }
 
-        public Button[,] polozeniFigurek(string kodfigurky, int[] pole, int[] pole2, Button[,] hraciPole)
+        private static int poleSebranehoPesce(TAH tah)
         {
-            hraciPole[pole[0], pole[1]].BackgroundImage = null;
-            hraciPole[pole[0], pole[1]].Tag = null;
-            hraciPole[pole2[0], pole2[1]].BackgroundImage = TridaFigurky.rozpoznavaniFigurek(kodfigurky);
-            hraciPole[pole2[0], pole2[1]].Tag = kodfigurky;
-            return hraciPole;
+            return tah.Odkud / 8 * 8 + tah.Kam % 8;
         }
 
-        public Button[,] enPeasentMove(string kodfigurky, int[] pole, int[] pole2, int[] pole3, Button[,] hraciPole)
+        private static bool jeVedlePesec(char[] figurky, int pole, char pesec)
         {
-            hraciPole[pole[0], pole[1]].BackgroundImage = null;
-            hraciPole[pole[0], pole[1]].Tag = null;
-            hraciPole[pole3[0], pole3[1]].BackgroundImage = null;
-            hraciPole[pole3[0], pole3[1]].Tag = null;
-            hraciPole[pole2[0], pole2[1]].BackgroundImage = TridaFigurky.rozpoznavaniFigurek(kodfigurky);
-            hraciPole[pole2[0], pole2[1]].Tag = kodfigurky;
-            return hraciPole;
+            return (pole % 8 > 0 && figurky[pole - 1] == pesec) || (pole % 8 < 7 && figurky[pole + 1] == pesec);
         }
 
-        public Button[,] enPeasantCapture(string kodfigurky, string captureFigurka, int[] pole, int[] pole2, int[] pole3, Button[,] hraciPole, bool bilyNaRade)
+        private static int zbyleCasteling(int pole)
         {
-            if (captureFigurka != null && ((!Char.IsUpper(captureFigurka[0]) && bilyNaRade) || (Char.IsUpper(captureFigurka[0]) && !bilyNaRade)))
+            return pole switch
             {
-                hraciPole = enPeasentMove(kodfigurky, pole, pole2, pole3, hraciPole);
-            }
-            return hraciPole;
+                0 => ~1,
+                7 => ~2,
+                4 => ~3,
+                56 => ~4,
+                63 => ~8,
+                60 => ~12,
+                _ => ~0
+            };
         }
 
-        public Button[,] castelingMove(int[] pole, int[] pole2, string vybranaFigurka, string aktualniFigurka, Button[,] hraciPole)
+        private static void odeberFigurku(char[] figurky, int pole, ref StavPartie stav)
         {
-            if (pole2[1] > pole[1])
-            {
-                hraciPole[pole[0], pole[1] + 1].BackgroundImage = TridaFigurky.rozpoznavaniFigurek(aktualniFigurka);
-                hraciPole[pole[0], pole[1] + 1].Tag = aktualniFigurka;
-                hraciPole[pole2[0], pole2[1] - 1].BackgroundImage = TridaFigurky.rozpoznavaniFigurek(vybranaFigurka);
-                hraciPole[pole2[0], pole2[1] - 1].Tag = vybranaFigurka;
-                hraciPole[pole[0], pole[1]].BackgroundImage = null;
-                hraciPole[pole[0], pole[1]].Tag = null;
-                hraciPole[pole2[0], pole2[1]].BackgroundImage = null;
-                hraciPole[pole2[0], pole2[1]].Tag = null;
-            }
-            else
-            {
-                hraciPole[pole[0], pole[1] - 1].BackgroundImage = TridaFigurky.rozpoznavaniFigurek(aktualniFigurka);
-                hraciPole[pole[0], pole[1] - 1].Tag = aktualniFigurka;
-                hraciPole[pole2[0], pole2[1] + 2].BackgroundImage = TridaFigurky.rozpoznavaniFigurek(vybranaFigurka);
-                hraciPole[pole2[0], pole2[1] + 2].Tag = vybranaFigurka;
-                hraciPole[pole[0], pole[1]].BackgroundImage = null;
-                hraciPole[pole[0], pole[1]].Tag = null;
-                hraciPole[pole2[0], pole2[1]].BackgroundImage = null;
-                hraciPole[pole2[0], pole2[1]].Tag = null;
-            }
-            castled = true;
-            return hraciPole;
+            stav.Klic ^= KlicePozice.Figurky[figurky[pole] * 64 + pole];
+            figurky[pole] = TahFigurka.Prazdne;
         }
 
-        bool castled = false;
-
-        public Button[,] castlingMoveHandle(int[] pole, int[] pole2, string vybranaFigurka, string aktualniFigurka, Button[,] hraciPole, string[] RookMoves, bool KingBMove, bool KingWMove)
+        private static void polozFigurku(char[] figurky, int pole, char figurka, ref StavPartie stav)
         {
-            castled = false;
-            bool jeVolno = volnoCasteling(pole, pole2, hraciPole);
-
-            if (((Char.IsUpper(vybranaFigurka[0]) && !KingWMove) || (!Char.IsUpper(vybranaFigurka[0]) && !KingBMove)))
-            {
-                if (jeVolno)
-                {
-                    if (!KingBMove && pole2[0] == 0 && pole2[1] == 0 && RookMoves[0] == null)
-                    {
-                        hraciPole = castelingMove(pole, pole2, vybranaFigurka, aktualniFigurka, hraciPole);
-                    }
-                    else if (!KingBMove && pole2[0] == 0 && pole2[1] == 7 && RookMoves[1] == null)
-                    {
-                        hraciPole = castelingMove(pole, pole2, vybranaFigurka, aktualniFigurka, hraciPole);
-                    }
-                    else if (!KingWMove && pole2[0] == 7 && pole2[1] == 0 && RookMoves[2] == null)
-                    {
-                        hraciPole = castelingMove(pole, pole2, vybranaFigurka, aktualniFigurka, hraciPole);
-                    }
-                    else if (!KingWMove && pole2[0] == 7 && pole2[1] == 7 && RookMoves[3] == null)
-                    {
-                        hraciPole = castelingMove(pole, pole2, vybranaFigurka, aktualniFigurka, hraciPole);
-                    }
-                }
-            }
-            return hraciPole;
-        }
-
-        public bool vratitCastled()
-        {
-            return castled;
+            stav.Klic ^= KlicePozice.Figurky[figurka * 64 + pole];
+            figurky[pole] = figurka;
         }
     }
 }

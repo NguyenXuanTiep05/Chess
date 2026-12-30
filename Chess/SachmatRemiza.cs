@@ -1,48 +1,8 @@
-﻿using System.Collections.Generic;
-using System.Windows.Forms;
-
-namespace šachys
+﻿namespace šachys
 {
-    internal class SachmatRemiza
+    internal static class SachmatRemiza
     {
-        detekceSachu detekceSachu = new detekceSachu();
-
-        public bool maOponentPlatnePohyby(int[,] stavPole, Button[,] hraciPole, bool bilyNaRade)
-        {
-            List<int> platneTahy = new List<int>();
-            Button[,] temphraciPole = new Button[8, 8];
-            for (int y = 0; y < hraciPole.GetLength(0); y++)
-            {
-                for (int x = 0; x < hraciPole.GetLength(1); x++)
-                {
-                    temphraciPole[y, x] = new Button();
-                    temphraciPole[y, x].Tag = hraciPole[y, x].Tag;
-                    temphraciPole[y, x].BackgroundImage = hraciPole[y, x].BackgroundImage;
-                }
-            }
-            int[,] tempStavPole = (int[,])stavPole.Clone();
-
-            foreach (Button button in temphraciPole)
-            {
-                if (button.Tag != null)
-                {
-                    List<int> temp = detekceSachu.tahyProtiSachuMatu(tempStavPole, temphraciPole, bilyNaRade, button);
-                    foreach (int y in temp)
-                    {
-                        platneTahy.Add(y);
-                    }
-                }
-            }
-
-            if (platneTahy.Count == 0)
-            {
-                return true;
-            }
-
-            return false;
-        }
-
-        public bool nedostatekMaterialu(Button[,] hraciPole)
+        public static bool nedostatekMaterialu(char[] figurky)
         {
             int WB = 0;
             int BB = 0;
@@ -51,38 +11,36 @@ namespace šachys
             int bileFigurky = 0;
             int cerneFigurky = 0;
 
-            foreach (Button t in hraciPole)
+            foreach (char figurka in figurky)
             {
-                if (t.Tag != null)
+                switch (figurka)
                 {
-                    string piece = t.Tag.ToString();
-                    switch (piece)
-                    {
-                        case "K":
-                            bileFigurky++;
-                            break;
-                        case "k":
-                            cerneFigurky++;
-                            break;
-                        case "B":
-                            WB++;
-                            bileFigurky++;
-                            break;
-                        case "b":
-                            BB++;
-                            cerneFigurky++;
-                            break;
-                        case "N":
-                            WN++;
-                            bileFigurky++;
-                            break;
-                        case "n":
-                            BN++;
-                            cerneFigurky++;
-                            break;
-                        default:
-                            return false;
-                    }
+                    case TahFigurka.Prazdne:
+                        break;
+                    case 'K':
+                        bileFigurky++;
+                        break;
+                    case 'k':
+                        cerneFigurky++;
+                        break;
+                    case 'B':
+                        WB++;
+                        bileFigurky++;
+                        break;
+                    case 'b':
+                        BB++;
+                        cerneFigurky++;
+                        break;
+                    case 'N':
+                        WN++;
+                        bileFigurky++;
+                        break;
+                    case 'n':
+                        BN++;
+                        cerneFigurky++;
+                        break;
+                    default:
+                        return false;
                 }
             }
 
@@ -104,7 +62,5 @@ namespace šachys
             }
             return false;
         }
-
-
     }
 }
